@@ -49,4 +49,4 @@ clone 之後要改哪裡、怎麼部署：[make.md](make.md)
 
 FastAPI + SQLite，小卡用 Pillow 在伺服器端畫成 PNG；前端是不用框架的 HTML / CSS / JavaScript。整包跑在一個 Docker 容器裡，透過 Cloudflare Tunnel 對外。
 
-原始碼：[GitHub](https://github.com/Sthkm3/ZhiwuProject)、[Gitea](https://gitea.sthkm3.org/sthkm3/ZhiwuProject)
+原始碼：[GitHub](https://github.com/sahik-dev/ZhiwuProject)、[Gitea](https://gitea.sahik.dev/sthkm3/ZhiwuProject)

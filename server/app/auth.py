@@ -131,7 +131,8 @@ def admin_check(conn: sqlite3.Connection, code: str, ip: str) -> str | None:
 
 def issue_session(conn: sqlite3.Connection, response: Response, user: sqlite3.Row) -> dict:
     now = clock.ts()
-    ttl = config.ADMIN_SESSION_TTL if user["uid"] == config.ADMIN_UID else config.SESSION_TTL
+    admin = user["uid"] == config.ADMIN_UID
+    ttl = config.ADMIN_SESSION_TTL if admin else config.SESSION_TTL
     token = secrets.token_urlsafe(32)
     conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
     conn.execute(
@@ -139,7 +140,7 @@ def issue_session(conn: sqlite3.Connection, response: Response, user: sqlite3.Ro
         (sha256(token), user["uid"], now, now + ttl),
     )
     response.set_cookie(
-        config.COOKIE_NAME, token, max_age=ttl,
+        config.COOKIE_NAME, token, max_age=config.ADMIN_COOKIE_MAX_AGE if admin else ttl,
         httponly=True, secure=config.COOKIE_SECURE, samesite="lax", path="/",
     )
     # token 也放在 JSON，之後 Android 用 Authorization: Bearer <token>

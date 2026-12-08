@@ -49,7 +49,9 @@ CODE_MAX_ATTEMPTS = 5        # 錯 5 次作廢
 IP_LIMIT = 10                # 同一 IP 10 分鐘最多寄 10 次
 IP_WINDOW = 10 * 60
 SESSION_TTL = 90 * 24 * 3600
-ADMIN_SESSION_TTL = 7 * 24 * 3600
+# 管理員不過期（發文腳本用 Bearer token）。改了 ADMIN_LOGIN 或 ADMIN_TOTP 重啟，舊的登入會全部失效
+ADMIN_SESSION_TTL = 100 * 365 * 24 * 3600
+ADMIN_COOKIE_MAX_AGE = 400 * 24 * 3600   # 瀏覽器 cookie 最多只認 400 天
 
 # 全站寄信上限：擋轟炸別人信箱，也避免把寄信服務的額度用光
 MAIL_LIMIT = 40

@@ -40,7 +40,7 @@ a { color: var(--accent); }
 .brand { display: flex; align-items: center; justify-content: space-between; }
 .brand a { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none;
            font-weight: 800; font-size: 20px; }
-.brand .logo { border-radius: 8px; object-fit: cover; }
+.brand .logo { object-fit: contain; }
 .brand-text { display: flex; flex-direction: column; line-height: 1.25; }
 .brand-text small { font-size: 12px; font-weight: 500; color: var(--accent); }
 #sidebar-body { display: flex; flex-direction: column; gap: 24px; flex: 1; }
@@ -132,8 +132,8 @@ button.link:disabled { color: var(--muted); }
 
 /* 側欄最底下：語言與開源連結 */
 .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 12px; }
-.oss-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14px; color: var(--muted); }
-.oss-links span { width: 100%; }
+.related-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14px; color: var(--muted); }
+.related-links span { width: 100%; }
 
 /* ---------- 主畫面 ---------- */
 #main { flex: 1; min-width: 0; padding: 40px 24px 24px; display: flex; flex-direction: column; align-items: center; }
@@ -152,9 +152,17 @@ button.link:disabled { color: var(--muted); }
 .site-footer .version { font-size: 12px; opacity: .7; }
 
 /* 管理員：通知匣、被標記的帳號 */
-.notice-list { list-style: none; margin: 16px 0; padding: 0; width: min(720px, 100%); display: flex; flex-direction: column; gap: 10px; }
-.notice-list li { padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+#view-notices, #view-images { width: 100%; max-width: 720px; }   /* 固定寬度，不隨內容（展開的通知）變寬 */
+.notice-list { list-style: none; margin: 16px 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.notice-list li { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
 .notice-list li.unread { border-color: var(--accent); }
+.notice-list summary { display: flex; align-items: center; gap: 12px; padding: 8px 14px; cursor: pointer; list-style: none; }
+.notice-list summary::-webkit-details-marker { display: none; }
+.notice-list summary::before { content: "▸"; color: var(--muted); flex: none; }
+.notice-list details[open] summary::before { content: "▾"; }
+.notice-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notice-time { flex: none; }
+.notice-body { display: flex; flex-direction: column; gap: 4px; padding: 0 14px 10px 32px; }
 .flag-box { width: 100%; margin-top: 12px; padding: 12px 16px; border: 1px solid var(--error); border-radius: var(--radius); }
 
 /* 全服總榜 */
@@ -392,11 +400,15 @@ body.zhi-on { overflow: hidden; }
 #view-images h2 { margin-top: 32px; }
 .seg { gap: 8px; margin-bottom: 12px; }
 .seg button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
-.meme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; width: 100%; }
-.meme-item { display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
-.meme-item img { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 8px; background: var(--panel-2); }
-.meme-item input { padding: 6px 8px; font-size: 14px; }
-.meme-item button { padding: 6px 12px; font-size: 14px; }
+.meme-list { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 720px; }
+.meme-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.meme-row img { width: 48px; height: 48px; flex: none; object-fit: contain; border-radius: 6px; background: var(--panel-2); }
+.meme-source { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.meme-source input { width: 100%; padding: 6px 8px; font-size: 14px; }
+.meme-source .hint { font-size: 12px; }
+.meme-row button { flex: none; padding: 6px 12px; font-size: 14px; }
+#meme-preview { width: auto; padding: 8px; cursor: zoom-out; }
+#meme-preview img { display: block; max-width: min(480px, calc(100vw - 64px)); max-height: 80vh; object-fit: contain; border-radius: 8px; }
 .review-img { max-width: 100%; max-height: 60vh; border-radius: 12px; background: var(--panel); box-shadow: 0 12px 40px #0008; }
 .review-meta { margin: 0; line-height: 1.9; }
 #review-name { font-weight: 700; text-decoration: none; }
@@ -467,4 +479,6 @@ dialog h2 { margin: 0 0 4px; }
   #main { padding: 24px 16px 20px; }
   .big-logo { margin-top: 4vh; }
   .big-mark { font-size: 48px; }
+  .meme-row { gap: 6px; }
+  .meme-row button { padding: 6px 8px; }
 }

@@ -916,17 +916,20 @@ function renderGallery() {
   $("gallery").replaceChildren(...items.map(galleryItem));
 }
 
+// 一條一條：縮圖、出處（下面小字抽過幾次）、下架/上架、預覽
 function galleryItem(m) {
   const box = document.createElement("div");
-  box.className = "meme-item";
+  box.className = "meme-row";
   const img = document.createElement("img");
   img.src = m.thumb_url;
   img.alt = m.name;
   img.loading = "lazy";
   img.title = m.name;
+  const field = document.createElement("div");
+  field.className = "meme-source";
   const used = document.createElement("span");
   used.className = "hint";
-  used.textContent = t("images.used", { n: fmtNum(m.used) });
+  used.textContent = `${m.name} · ${t("images.used", { n: fmtNum(m.used) })}`;
   const source = document.createElement("input");
   source.maxLength = 40;
   source.value = m.source;
@@ -937,7 +940,16 @@ function galleryItem(m) {
   toggle.type = "button";
   toggle.textContent = t(m.hidden ? "images.show" : "images.hide");
   toggle.addEventListener("click", () => updateMeme(m.name, { hidden: !m.hidden }, toggle));
-  box.append(img, used, source, toggle);
+  const preview = document.createElement("button");
+  preview.type = "button";
+  preview.textContent = t("images.preview");
+  preview.addEventListener("click", () => {
+    $("meme-preview-img").src = m.thumb_url;
+    $("meme-preview-img").alt = m.name;
+    $("meme-preview").showModal();
+  });
+  field.append(source, used);
+  box.append(img, field, toggle, preview);
   return box;
 }
 
@@ -1009,32 +1021,53 @@ function bindReview() {
   for (const [id, hidden] of [["gallery-shown", false], ["gallery-hidden", true]]) {
     $(id).addEventListener("click", () => { state.galleryHidden = hidden; renderGallery(); });
   }
+  // 預覽：點哪裡都關（圖片或背景），Esc 是 dialog 內建的
+  $("meme-preview").addEventListener("click", () => $("meme-preview").close());
 }
 
 // ---------- 管理員通知匣 ----------
 
+// 收起來是一行：標題 ×次數 帳號 時間；點開才看 detail 和完整時間
 function noticeItem(n) {
   const li = document.createElement("li");
   li.classList.toggle("unread", n.unread);
+  const box = document.createElement("details");
+  const summary = document.createElement("summary");
+  const main = document.createElement("span");
+  main.className = "notice-main";
   const title = document.createElement("b");
   title.textContent = t(`notice.${n.kind}`);
-  li.append(title);
-  if (n.count > 1) li.append(` ×${fmtNum(n.count)}`);
+  main.append(title);
+  if (n.count > 1) main.append(` ×${fmtNum(n.count)}`);
+  if (n.uid_str) main.append(`　${n.display_name} (UID ${n.uid_str})`);
+  const updated = new Date(n.updated_at);
+  const short = document.createElement("span");
+  short.className = "hint notice-time";
+  short.textContent = updated.toLocaleString(HTML_LANG[state.lang],
+    { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+  summary.append(main, short);
+
+  const body = document.createElement("div");
+  body.className = "notice-body";
   if (n.uid_str) {
     const a = document.createElement("a");
     a.href = `/u/${n.uid_str}`;
     a.textContent = `${n.display_name} (UID ${n.uid_str})`;
-    li.append("　", a);
+    body.append(a);
   }
   if (n.detail) {
     const d = document.createElement("div");
     d.textContent = n.detail;
-    li.append(d);
+    body.append(d);
   }
   const time = document.createElement("div");
   time.className = "hint";
-  time.textContent = new Date(n.updated_at).toLocaleString(HTML_LANG[state.lang]);
-  li.append(time);
+  const created = new Date(n.created_at).toLocaleString(HTML_LANG[state.lang]);
+  const last = updated.toLocaleString(HTML_LANG[state.lang]);
+  time.textContent = n.count > 1 && created !== last ? `${created} – ${last}` : last;
+  body.append(time);
+  box.append(summary, body);
+  li.append(box);
   return li;
 }
 

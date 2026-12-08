@@ -1,3 +1,4 @@
+import hashlib
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -170,6 +171,14 @@ def _init_admin(conn: sqlite3.Connection) -> None:
         "ON CONFLICT(uid) DO UPDATE SET email = excluded.email",
         (config.ADMIN_UID, login, "管理員", config.DEFAULT_LANG, int(time.time())),
     )
+    # 管理員登入不會過期，所以換了帳號或 TOTP 密鑰就把舊的登入全部踢掉。只存截短的雜湊
+    fp = int(hashlib.sha256(f"{login.lower()}|{secret}".encode()).hexdigest()[:15], 16)
+    old = get_meta(conn, "admin_fp")
+    if old and old != fp:
+        n = conn.execute("DELETE FROM sessions WHERE uid = ?", (config.ADMIN_UID,)).rowcount
+        print(f"[ADMIN] credentials changed, {n} sessions revoked", flush=True)
+    if old != fp:
+        set_meta(conn, "admin_fp", fp)
     admin_ok = True
 
 

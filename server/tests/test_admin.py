@@ -34,7 +34,7 @@ def test_admin_login(client, fake_clock):
     user = r.json()["user"]
     assert user["uid"] == 0 and user["uid_str"] == "00000000"
     assert user["is_admin"] is True and user["uid_tier"] == "admin" and user["title"] == ""
-    assert "Max-Age=604800" in r.headers["set-cookie"]  # 管理員 session 7 天
+    assert "Max-Age=34560000" in r.headers["set-cookie"]  # 管理員 session 不過期，cookie 給瀏覽器上限 400 天
     me = client.get("/api/me").json()
     assert me["is_admin"] is True
     # 管理員也能簽到，小卡會畫頭銜
@@ -106,6 +106,39 @@ def test_admin_login_renamed(client, fake_clock, monkeypatch):
     assert admin_login(client, admin_code(fake_clock)).json()["detail"] == "wrong_code"   # 舊的變成一般信箱
     r = admin_login(client, admin_code(fake_clock), "boss2@admin.invalid")
     assert r.status_code == 200 and r.json()["user"]["uid"] == 0
+
+
+def test_admin_session_never_expires(client, sent, fake_clock):
+    token = admin_login(client, admin_code(fake_clock)).json()["token"]
+    user = login(client, sent)["token"]
+    client.cookies.clear()
+    fake_clock.value += timedelta(days=91)
+    auth = lambda t: {"Authorization": f"Bearer {t}"}
+    assert client.get("/api/me", headers=auth(token)).json()["is_admin"] is True
+    assert client.get("/api/me", headers=auth(user)).status_code == 401   # 一般帳號還是 90 天
+
+
+def admin_token_works(client, token):
+    return client.get("/api/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+
+def test_admin_sessions_kept_when_unchanged(client, fake_clock):
+    token = admin_login(client, admin_code(fake_clock)).json()["token"]
+    client.cookies.clear()
+    db.init()
+    assert admin_token_works(client, token)
+
+
+@pytest.mark.parametrize("key,value", [("ADMIN_TOTP", "KRSXG5CTMVRXEZLUKRSXG5CTMVRXEZLU"),
+                                       ("ADMIN_LOGIN", "boss2@admin.invalid")])
+def test_admin_sessions_revoked_on_credential_change(client, sent, fake_clock, monkeypatch, key, value):
+    token = admin_login(client, admin_code(fake_clock)).json()["token"]
+    user = login(client, sent)["token"]
+    client.cookies.clear()
+    monkeypatch.setattr(config, key, value)
+    db.init()
+    assert not admin_token_works(client, token)
+    assert admin_token_works(client, user)
 
 
 def test_admin_login_clash_disables(client, sent, fake_clock, monkeypatch):

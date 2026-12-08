@@ -129,15 +129,17 @@ def test_new_copy(client):
         assert set(zh) == set(d), (lang, set(zh) ^ set(d))
 
 
-def test_uid_search_and_oss_links(client):
+def test_uid_search_and_related_links(client):
     html = client.get("/").text
     assert 'id="uid-input"' in html
     start = html.index('id="uid-search"')
     assert start < html.index('id="menu-toggle"')   # 在 ☰ 左邊
     form = html[start:html.index("</form>", start)]
     assert "<button" not in form   # 只有輸入框，按 Enter 送出
-    assert 'href="https://github.com/Sthkm3/ZhiwuProject"' in html
-    assert 'href="https://gitea.sthkm3.org/sthkm3/ZhiwuProject"' in html
+    links = ["https://gitea.sahik.dev/sthkm3/ZhiwuProject", "https://github.com/sahik-dev/ZhiwuProject",
+             "https://about.sahik.dev", "https://sahik.dev"]
+    pos = [html.index(f'href="{u}"') for u in links]
+    assert pos == sorted(pos)   # 照這個順序
     zh = client.get("/assets/i18n/zh-TW.json").json()
-    assert zh["oss.label"] == "開源連結" and "search.go" not in zh
+    assert zh["links.label"] == "相關連結" and "oss.label" not in zh and "search.go" not in zh
     assert client.get("/u/00000001").status_code == 200

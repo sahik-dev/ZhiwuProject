@@ -19,7 +19,7 @@
 <div class="layout">
   <aside id="sidebar">
     <div class="brand">
-      <a href="/"><img class="logo" src="/assets/logo.png" alt="" width="32" height="32"><span class="brand-text"><b>吱鼯計畫</b><small data-i18n="site.tagline"></small></span></a>
+      <a href="/"><img class="logo" src="/assets/logo.gif?v=__ASSET_VERSION__" alt="" width="32" height="32"><span class="brand-text"><b>吱鼯計畫</b><small data-i18n="site.tagline"></small></span></a>
       <form id="uid-search" class="uid-search" role="search" novalidate>
         <input id="uid-input" type="text" inputmode="numeric" enterkeyhint="go" maxlength="8" autocomplete="off" data-i18n-placeholder="search.placeholder" data-i18n-aria="search.label">
       </form>
@@ -79,10 +79,12 @@
             <option value="en">English</option>
           </select>
         </label>
-        <div class="oss-links">
-          <span data-i18n="oss.label"></span>
-          <a href="https://github.com/Sthkm3/ZhiwuProject" target="_blank" rel="noopener noreferrer">GitHub</a>
-          <a href="https://gitea.sthkm3.org/sthkm3/ZhiwuProject" target="_blank" rel="noopener noreferrer">Gitea</a>
+        <div class="related-links">
+          <span data-i18n="links.label"></span>
+          <a href="https://gitea.sahik.dev/sthkm3/ZhiwuProject" target="_blank" rel="noopener noreferrer">Gitea</a>
+          <a href="https://github.com/sahik-dev/ZhiwuProject" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://about.sahik.dev" target="_blank" rel="noopener noreferrer">AboutMe</a>
+          <a href="https://sahik.dev" target="_blank" rel="noopener noreferrer">好東西</a>
         </div>
       </div>
     </div>
@@ -185,7 +187,8 @@
         <button type="button" id="gallery-hidden" aria-pressed="false"></button>
       </div>
       <p class="hint" id="gallery-empty" data-i18n="images.empty" hidden></p>
-      <div class="meme-grid" id="gallery"></div>
+      <div class="meme-list" id="gallery"></div>
+      <dialog id="meme-preview"><img id="meme-preview-img" alt=""></dialog>
     </section>
 
     <section id="view-notices" hidden>
