@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import html as htmllib
 import mimetypes
 import os
 from contextlib import asynccontextmanager
@@ -9,7 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (__version__, anticheat, auth, card, checkin, config, db, leaderboard, limits, memes, notices, share,
+from . import (__version__, anticheat, auth, captcha, card, checkin, clicks, config, db, leaderboard, limits, memes, notices, share,
                submissions, users)
 
 # python:3.12-slim 沒有 /etc/mime.types，這些副檔名會被當成 text/plain；加上 nosniff 後瀏覽器可能拒絕播放
@@ -19,6 +20,14 @@ for _type, _ext in (("image/webp", ".webp"), ("video/mp4", ".mp4"), ("audio/mp4"
 
 CSP = ("default-src 'self'; img-src 'self' data: blob:; media-src 'self'; style-src 'self' 'unsafe-inline'; "
        "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+_TS = "https://challenges.cloudflare.com"
+
+
+def csp() -> str:
+    """有開 Turnstile 才放行它的程式和框框。"""
+    if not captcha.enabled():
+        return CSP
+    return CSP.replace("script-src 'self'", f"script-src 'self' {_TS}; frame-src {_TS}")
 
 
 def check_storage() -> None:
@@ -46,10 +55,17 @@ async def lifespan(app: FastAPI):
               flush=True)
     else:
         print(f"[mail] {config.SMTP_USER}@{config.SMTP_HOST}:{config.SMTP_PORT}, from {config.MAIL_FROM}", flush=True)
+    print(f"[captcha] Turnstile {'on' if captcha.enabled() else 'off'}", flush=True)
     await asyncio.to_thread(anticheat.check_safe)
-    task = asyncio.create_task(anticheat.loop())
+    # 這條連線一直開著：SQLite 關掉最後一條連線時會整理整個 WAL，每個請求都來一次的話一下要寫 48KB
+    keep = db.connect()
+    keep.execute("SELECT key FROM meta").fetchall()
+    tasks = [asyncio.create_task(anticheat.loop()), asyncio.create_task(clicks.loop(keep))]
     yield
-    task.cancel()
+    for task in tasks:
+        task.cancel()
+    await asyncio.to_thread(clicks.flush_safe, keep, True)   # 關機前把還沒寫的吱吱次數寫完
+    keep.close()
 
 
 app = FastAPI(title="吱鼯計畫", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -73,7 +89,7 @@ async def guard(request: Request, call_next):
         raise
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    response.headers.setdefault("Content-Security-Policy", CSP)
+    response.headers.setdefault("Content-Security-Policy", csp())
     if request.scope["path"].startswith("/assets/"):
         # 沒有這行時 Cloudflare 會自己快取 .js / .css，改版後使用者拿到舊檔。
         # no-cache = 每次向伺服器確認，沒變就回 304
@@ -113,6 +129,8 @@ def index():
     html = (config.WEB_DIR / "index.html").read_text(encoding="utf-8")
     html = html.replace("__ASSET_VERSION__", asset_version())
     html = html.replace("<!--APP_VERSION-->", __version__)
+    html = html.replace("__PUBLIC_URL__", htmllib.escape(config.PUBLIC_URL))   # 預覽圖要完整網址
+    html = html.replace("__TURNSTILE_KEY__", htmllib.escape(config.TURNSTILE_SITE_KEY) if captcha.enabled() else "")
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
@@ -123,7 +141,8 @@ def favicon():
 
 app.add_api_route("/", index, methods=["GET", "HEAD"], include_in_schema=False)
 app.add_api_route("/u/{uid}", index, methods=["GET", "HEAD"], include_in_schema=False)
-app.add_api_route("/upload", index, methods=["GET", "HEAD"], include_in_schema=False)
+app.add_api_route("/gallery", index, methods=["GET", "HEAD"], include_in_schema=False)
+app.add_api_route("/upload", index, methods=["GET", "HEAD"], include_in_schema=False)   # 1.3 以前的網址，前端會轉到 /gallery
 app.add_api_route("/review", index, methods=["GET", "HEAD"], include_in_schema=False)   # 1.0 的網址，前端會轉到 /images
 app.add_api_route("/images", index, methods=["GET", "HEAD"], include_in_schema=False)
 app.add_api_route("/notices", index, methods=["GET", "HEAD"], include_in_schema=False)

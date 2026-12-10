@@ -54,6 +54,12 @@ class Window:
             q.append(now)
             return True
 
+    def full(self, key) -> bool:
+        """只看滿了沒，不算一次。"""
+        old = time.monotonic() - getattr(config, self._window)
+        with self._lock:
+            return sum(t >= old for t in self._hits.get(key, ())) >= getattr(config, self._limit)
+
     def clear(self) -> None:
         with self._lock:
             self._hits.clear()

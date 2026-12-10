@@ -6,11 +6,20 @@
 <title>吱鼯計畫 — 你今天吱吱了嗎</title>
 <meta name="description" content="吱鼯計畫：你今天吱吱了嗎">
 <meta name="theme-color" content="#1a0f06">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="吱鼯計畫">
+<meta property="og:title" content="吱鼯計畫">
+<meta property="og:description" content="不是老鼠，是鼯鼠。每天吱吱後領一張吱咪小卡。">
+<meta property="og:image" content="__PUBLIC_URL__/assets/og.jpg?v=__ASSET_VERSION__">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/assets/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="manifest" href="/assets/manifest.webmanifest">
 <meta name="asset-version" content="__ASSET_VERSION__">
+<meta name="turnstile-key" content="__TURNSTILE_KEY__">
 <link rel="stylesheet" href="/assets/style.css?v=__ASSET_VERSION__">
 <script type="module" src="/assets/app.js?v=__ASSET_VERSION__"></script>
 <link rel="preload" as="image" href="/assets/media/zhizhi-poster.webp?v=__ASSET_VERSION__">
@@ -56,7 +65,7 @@
         <div class="uid" id="me-uid"></div>
         <nav class="me-nav">
           <a id="me-link" href="/" data-i18n="profile.view"></a>
-          <a id="upload-link" href="/upload" data-i18n="nav.upload"></a>
+          <a id="upload-link" href="/gallery" data-i18n="nav.gallery"></a>
           <a id="review-link" href="/images" hidden></a>
           <a id="notices-link" href="/notices" hidden></a>
           <a href="/leaderboard" data-i18n="nav.leaderboard"></a>
@@ -135,18 +144,28 @@
     <section id="view-upload" hidden>
       <h1 data-i18n="upload.heading"></h1>
       <p class="hint" data-i18n="upload.hint"></p>
-      <div class="row upload-bar">
-        <label class="button primary" for="upload-file" id="upload-pick" data-i18n="upload.choose"></label>
-        <input type="file" id="upload-file" accept="image/jpeg,image/png,image/webp" multiple hidden>
-        <span class="muted" id="upload-quota"></span>
+      <form id="upload-form" class="upload-form" novalidate>
+        <div class="row upload-bar">
+          <label class="button primary" for="upload-file" id="upload-pick" data-i18n="upload.choose"></label>
+          <input type="file" id="upload-file" accept="image/jpeg,image/png,image/webp" hidden>
+          <span class="muted" id="upload-quota"></span>
+        </div>
+        <img id="upload-preview" class="upload-preview" alt="" hidden>
+        <div class="upload-send">
+          <label class="source-field"><span data-i18n="source.label"></span>
+            <input id="upload-source" maxlength="40" autocomplete="off" data-i18n-placeholder="source.placeholder">
+          </label>
+          <button type="submit" class="primary" id="upload-send" data-i18n="upload.confirm" disabled></button>
+        </div>
+        <p class="error" id="upload-error" hidden></p>
+      </form>
+
+      <div class="row seg pics-tabs">
+        <button type="button" id="pics-all" class="on" aria-pressed="true"></button>
+        <button type="button" id="pics-mine" aria-pressed="false"></button>
       </div>
-      <label class="source-field"><span data-i18n="source.label"></span>
-        <input id="upload-source" maxlength="40" autocomplete="off" data-i18n-placeholder="source.placeholder">
-      </label>
-      <p class="error" id="upload-error" hidden></p>
-      <h2 data-i18n="upload.mine"></h2>
-      <p class="hint" id="upload-empty" data-i18n="upload.empty" hidden></p>
-      <div class="sub-grid" id="upload-list"></div>
+      <p class="hint" id="pics-empty" hidden></p>
+      <div class="sub-grid" id="pics-grid"></div>
     </section>
 
     <section id="view-images" hidden>
@@ -159,7 +178,8 @@
           <a id="review-name" href="/"></a> <span class="uid" id="review-uid"></span><br>
           <span class="hint" id="review-time"></span>
         </p>
-        <label class="source-field"><span data-i18n="source.label"></span>
+        <p class="review-kind" id="review-kind" data-i18n="review.kind_takedown" hidden></p>
+        <label class="source-field" id="review-source-field"><span data-i18n="source.label"></span>
           <input id="review-source" maxlength="40" autocomplete="off" data-i18n-placeholder="source.placeholder">
         </label>
         <div class="row actions">
@@ -193,6 +213,7 @@
 
     <section id="view-notices" hidden>
       <h1 data-i18n="notices.heading"></h1>
+      <p class="hint" id="notices-mail"></p>
       <p class="hint" id="notices-empty" data-i18n="notices.empty" hidden></p>
       <ul class="notice-list" id="notices-list"></ul>
       <button type="button" id="notices-more" data-i18n="notices.more" hidden></button>
@@ -257,6 +278,24 @@
     </footer>
   </main>
 </div>
+
+<dialog id="pic-dialog">
+  <div class="pic-box">
+    <img id="pic-img" alt="" hidden>
+    <p id="pic-text"></p>
+    <p class="hint" id="pic-source"></p>
+    <div class="row dialog-actions" id="pic-actions"></div>
+  </div>
+</dialog>
+
+<dialog id="sent-dialog" aria-labelledby="sent-text">
+  <form method="dialog">
+    <p id="sent-text" data-i18n="auth.sent_popup"></p>
+    <div class="row dialog-actions">
+      <button type="submit" class="primary" data-i18n="auth.ok" autofocus></button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="profile-dialog">
   <form id="profile-form" method="dialog" novalidate>

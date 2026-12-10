@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import auth, checkin, clock, config, db, limits, mailer, totp
+from app import auth, checkin, clicks, clock, config, db, limits, mailer, totp
 
 ADMIN_LOGIN = "boss-7f3a@admin.invalid"
 ADMIN_TOTP = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"  # 測試用密鑰
@@ -49,6 +49,7 @@ def client(tmp_path, monkeypatch, fake_clock, sent):
         w.clear()
     for d in (checkin._next, checkin._rejects, checkin._cool):
         d.clear()
+    clicks._pending.clear()
     from app.main import app
     with TestClient(app, headers={"X-ZHIWU": "1"}) as c:
         yield c
@@ -66,8 +67,10 @@ def admin_verify(client, code, email=ADMIN_LOGIN, headers=None):
     """管理員登入：和一般人一樣要先要驗證碼（這裡略過 60 秒限制），再輸入 TOTP。"""
     conn = db.connect()
     conn.execute("DELETE FROM login_codes WHERE email = ?", (email,))
+    conn.execute("DELETE FROM mail_log")
     conn.close()
     auth._ip_mail.clear()
+    auth._ip_day.clear()
     r = client.post("/api/auth/request-code", json={"email": email})
     assert r.status_code == 200, r.text
     return client.post("/api/auth/verify", json={"email": email, "code": code}, headers=headers)

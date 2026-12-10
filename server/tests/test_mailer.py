@@ -1,3 +1,7 @@
+import smtplib
+
+import pytest
+
 from app import config, mailer
 
 
@@ -57,3 +61,19 @@ def test_dev_mode_prints(monkeypatch, capsys):
     monkeypatch.setattr(config, "SMTP_USER", "")
     mailer.send_code("user@example.com", "654321", "en")
     assert "654321" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("e,kind,detail", [
+    (smtplib.SMTPDataError(550, b"5.4.5 Daily user sending limit exceeded."), "mail_quota", "SMTPDataError · 550 · 5.4.5"),
+    (smtplib.SMTPDataError(454, b"Throttling failure: Daily message quota exceeded."), "mail_quota", "SMTPDataError · 454"),
+    (smtplib.SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted"), "mail_auth",
+     "SMTPAuthenticationError · 535 · 5.7.8"),
+    (smtplib.SMTPServerDisconnected("bye"), "mail_connect", "SMTPServerDisconnected"),
+    (TimeoutError("timed out"), "mail_connect", "TimeoutError"),
+    (smtplib.SMTPRecipientsRefused({"u@example.com": (550, b"5.1.1 <u@example.com> no such user")}), "mail_failed",
+     "SMTPRecipientsRefused · 550 · 5.1.1"),
+    (RuntimeError("u@example.com"), "mail_failed", "RuntimeError"),
+])
+def test_why_failed(monkeypatch, e, kind, detail):
+    monkeypatch.setattr(config, "SMTP_USER", "me@gmail.com")
+    assert mailer.why_failed(e) == (kind, f"me@gmail.com · {detail}")   # 不會帶到收件人

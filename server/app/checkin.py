@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from . import clock, config, notices
+from . import clicks, clock, config, notices
 from .memes import list_memes  # noqa: F401  （其他模組和測試也從這裡拿）
 from .db import get_db, transaction
 from .deps import current_user, fail
@@ -54,13 +54,12 @@ def today_payload(conn: sqlite3.Connection, user: sqlite3.Row, day: str, already
     checked = conn.execute(
         "SELECT 1 FROM checkins WHERE uid = ? AND day = ?", (user["uid"], day)).fetchone() is not None
     total, streak = stats(conn, user["uid"], day, live=True)
-    clicks = conn.execute("SELECT clicks FROM users WHERE uid = ?", (user["uid"],)).fetchone()[0]
     out = {
         "day": day,
         "checked_in": checked,
         "total_days": total,
         "streak": streak,
-        "clicks": clicks,
+        "clicks": clicks.total(conn, user["uid"]),
         "next_reset": clock.next_reset().isoformat(),
     }
     if already is not None:
@@ -133,9 +132,8 @@ def do_zhi(body: ZhiIn, user=Depends(current_user), conn: sqlite3.Connection = D
         fail(429, "cooldown")
     added = int(result == "ok")
     if added:
-        conn.execute("UPDATE users SET clicks = clicks + ? WHERE uid = ?", (added, user["uid"]))
-    clicks = conn.execute("SELECT clicks FROM users WHERE uid = ?", (user["uid"],)).fetchone()[0]
-    return {"clicks": clicks, "added": added}
+        clicks.add(user["uid"])
+    return {"clicks": clicks.total(conn, user["uid"]), "added": added}
 
 
 @router.get("/api/checkin/today")

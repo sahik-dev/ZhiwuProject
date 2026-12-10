@@ -2,6 +2,7 @@
 
 寄信是容器主動連出去（smtp.gmail.com:465 等），不經過 cloudflared tunnel，不用額外開 port。
 """
+import re
 import smtplib
 import ssl
 from email.message import EmailMessage
@@ -9,6 +10,10 @@ from email.utils import formataddr, make_msgid
 
 from . import config
 from .i18n import t
+
+# 寄信服務說額度用完了。Gmail：550 5.4.5 Daily user sending limit exceeded；SES：454 Throttling failure
+_QUOTA = re.compile(r"\b5\.4\.5\b|\b(?:sending|daily)\b.{0,30}\b(?:limit|quota)\b|throttling", re.I | re.S)
+_ENHANCED = re.compile(r"\b[245]\.\d{1,3}\.\d{1,3}\b")
 
 
 def send_code(to_email: str, code: str, lang: str) -> None:
@@ -34,3 +39,24 @@ def send_code(to_email: str, code: str, lang: str) -> None:
     with smtp:
         smtp.login(config.SMTP_USER, config.SMTP_PASSWORD)
         smtp.send_message(msg)
+
+
+def why_failed(e: Exception) -> tuple[str, str]:
+    """寄信失敗的原因：(通知的種類, 細節)。細節只留錯誤代碼，伺服器的原文可能有收件人的信箱。"""
+    code, text = getattr(e, "smtp_code", None), getattr(e, "smtp_error", b"")
+    if isinstance(e, smtplib.SMTPRecipientsRefused) and e.recipients:
+        code, text = next(iter(e.recipients.values()))
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", "replace")
+    if _QUOTA.search(text):
+        kind = "mail_quota"
+    elif isinstance(e, smtplib.SMTPAuthenticationError):
+        kind = "mail_auth"
+    elif isinstance(e, (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError)) or (
+            isinstance(e, OSError) and not isinstance(e, smtplib.SMTPException)):   # SMTPException 也是 OSError
+        kind = "mail_connect"
+    else:
+        kind = "mail_failed"
+    enhanced = _ENHANCED.search(text)
+    parts = (config.SMTP_USER, type(e).__name__, str(code or ""), enhanced[0] if enhanced else "")
+    return kind, " · ".join(p for p in parts if p)

@@ -1,4 +1,4 @@
-"""圖庫：抽卡用的圖、管理員管理圖片（新增、改出處、下架）。
+"""圖庫：抽卡用的圖、登入的人看圖與下載、管理員管理圖片（新增、改出處、下架）。
 
 - 圖檔在 MEME_DIR，檔名存進簽到紀錄，所以圖不刪只下架：不再被抽到，舊小卡照舊畫得出來
 - memes 表只記有設定過出處或下架的圖；直接放進資料夾的圖照樣會被抽到
@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 import unicodedata
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import FileResponse
@@ -18,13 +19,15 @@ from pydantic import BaseModel
 
 from . import clock, config, db, images, limits
 from .db import get_db, transaction
-from .deps import admin_user, fail
+from .deps import admin_user, current_user, fail
 
 router = APIRouter()
 
 MEME_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 MEME_NAME = re.compile(r"^zhiwu_(\d+)\.[A-Za-z0-9]+$")
 THUMB_SIZE = 320
+MEDIA_TYPES = {"jpg": "image/jpeg", "png": "image/png", "jpeg": "image/jpeg",
+               "webp": "image/webp", "gif": "image/gif"}
 
 
 # ---------- 圖庫清單 ----------
@@ -167,13 +170,16 @@ def _one(conn: sqlite3.Connection, name: str) -> dict:
     return _item(name, row, used)
 
 
+def _newest_first(files: list[str]) -> list[str]:
+    """zhiwu_<n> 依編號，其他檔名排在後面。"""
+    return sorted(files, key=lambda f: (-(int(m.group(1)) if (m := MEME_NAME.match(f)) else -1), f))
+
+
 @router.get("/api/admin/memes")
 def list_all(admin=Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
     rows = {r["name"]: r for r in conn.execute("SELECT * FROM memes")}
     used = dict(conn.execute("SELECT meme, COUNT(*) FROM checkins WHERE meme IS NOT NULL GROUP BY meme").fetchall())
-    # 新的在前面：zhiwu_<n> 依編號，其他檔名排在後面
-    files = sorted(all_files(), key=lambda f: (-(int(m.group(1)) if (m := MEME_NAME.match(f)) else -1), f))
-    return {"items": [_item(f, rows.get(f), used.get(f, 0)) for f in files]}
+    return {"items": [_item(f, rows.get(f), used.get(f, 0)) for f in _newest_first(all_files())]}
 
 
 _add_hits = limits.Window("ADMIN_ADD_LIMIT", "UPLOAD_WINDOW")
@@ -209,6 +215,8 @@ def update(name: str, body: MemeIn, admin=Depends(admin_user), conn: sqlite3.Con
     with transaction(conn):
         old = source_of(name, conn)
         set_meme(conn, name, source=source, hidden=body.hidden)
+        if body.hidden:   # 投稿者剛好也申請下架：一起結掉
+            conn.execute("UPDATE submissions SET takedown = '' WHERE meme = ? AND takedown = 'pending'", (name,))
     if source is not None and source != old:
         forget_cards(conn, name)
     if body.hidden is not None:
@@ -216,9 +224,7 @@ def update(name: str, body: MemeIn, admin=Depends(admin_user), conn: sqlite3.Con
     return _one(conn, name)
 
 
-@router.get("/api/admin/memes/{name}/thumb")
-def thumb(name: str, admin=Depends(admin_user)):
-    name = _check_name(name)
+def _thumb(name: str) -> FileResponse:
     src = config.MEME_DIR / name
     folder = config.DATA_DIR / "thumbs"
     path = folder / f"{name}.webp"
@@ -233,3 +239,44 @@ def thumb(name: str, admin=Depends(admin_user)):
         folder.mkdir(parents=True, exist_ok=True)
         write_atomic(path, out.getvalue())
     return FileResponse(path, media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.get("/api/admin/memes/{name}/thumb")
+def thumb(name: str, admin=Depends(admin_user)):
+    return _thumb(_check_name(name))
+
+
+# ---------- 圖庫頁：登入的人都看得到上架中的圖 ----------
+
+def _check_shown(name: str) -> str:
+    if name not in list_memes():
+        fail(404, "not_found")
+    return name
+
+
+def gallery_urls(name: str) -> dict:
+    url = f"/api/gallery/{quote(name, safe='')}"
+    try:
+        v = int((config.MEME_DIR / name).stat().st_mtime)
+    except OSError:   # 檔案被手動拿走了
+        v = 0
+    return {"image_url": f"{url}?v={v}", "thumb_url": f"{url}/thumb?v={v}"}
+
+
+@router.get("/api/gallery")
+def gallery(user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """不回傳是誰投稿的。"""
+    sources = dict(conn.execute("SELECT name, source FROM memes").fetchall())
+    return {"items": [{"name": f, "source": sources.get(f, ""), **gallery_urls(f)} for f in _newest_first(list_memes())]}
+
+
+@router.get("/api/gallery/{name}")
+def gallery_image(name: str, download: bool = False, user=Depends(current_user)):
+    path = config.MEME_DIR / _check_shown(name)
+    return FileResponse(path, media_type=MEDIA_TYPES.get(path.suffix.lower().lstrip("."), "application/octet-stream"),
+                        filename=name if download else None, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.get("/api/gallery/{name}/thumb")
+def gallery_thumb(name: str, user=Depends(current_user)):
+    return _thumb(_check_shown(name))

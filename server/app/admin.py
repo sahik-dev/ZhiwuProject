@@ -77,7 +77,7 @@ def cmd_grant_uid(args):
 
 def cmd_test_mail(args):
     """實際寄一封測試信，失敗時印出 SMTP 的錯誤訊息。"""
-    from . import mailer
+    from . import mailer, mailquota
 
     print(f"SMTP {config.SMTP_HOST}:{config.SMTP_PORT} user={config.SMTP_USER or '(empty)'} "
           f"password={'(set)' if config.SMTP_PASSWORD else '(empty)'} from={config.MAIL_FROM}")
@@ -87,6 +87,7 @@ def cmd_test_mail(args):
         mailer.send_code(args.email, "123456", args.lang)
     except Exception as e:
         sys.exit(f"寄送失敗：{type(e).__name__}: {e}")
+    mailquota.record(db.connect(), args.email)   # 測試信也會用掉額度
     print(f"SMTP 伺服器已收下，寄到 {args.email}（驗證碼 123456 只是測試用）")
 
 

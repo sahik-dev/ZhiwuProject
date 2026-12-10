@@ -5,7 +5,7 @@ from html import escape
 from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse
 
-from . import __version__, config
+from . import __version__, clicks, config
 from .card import DAY_RE
 from .checkin import stats
 from .db import get_db
@@ -63,7 +63,7 @@ def share_page(uid: int, day: str, conn: sqlite3.Connection = Depends(get_db)):
     lang = norm_lang(user["lang"])
     total, _ = stats(conn, uid, day)
     # ?c= 讓吱吱次數變了之後，預覽圖的網址也跟著變（小卡有 10 分鐘快取）
-    image_path = f"/card/{fmt_uid(uid)}/{day}.png?c={user['clicks']}"
+    image_path = f"/card/{fmt_uid(uid)}/{day}.png?c={clicks.total(conn, uid)}"
     return PAGE.format(
         lang=lang,
         site="吱鼯計畫",

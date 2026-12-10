@@ -9,7 +9,7 @@ import sqlite3
 
 from fastapi import APIRouter, Depends
 
-from . import config
+from . import clicks, config
 from .db import get_db
 from .deps import optional_user
 from .titles import badge, fmt_uid, rank_tiers
@@ -50,28 +50,30 @@ def _me(user: sqlite3.Row | None, top: list[sqlite3.Row], value: int, above: int
 def leaderboard(me: sqlite3.Row | None = Depends(optional_user), conn: sqlite3.Connection = Depends(get_db)):
     admin, size = config.ADMIN_UID, config.LEADERBOARD_SIZE
     total_checkins = conn.execute("SELECT COUNT(*) FROM checkins WHERE uid != ?", (admin,)).fetchone()[0]
-    total_clicks = conn.execute("SELECT COALESCE(SUM(clicks), 0) FROM users WHERE uid != ?", (admin,)).fetchone()[0]
+    total_clicks = clicks.query(
+        conn, "SELECT COALESCE(SUM(clicks + pending_clicks(uid)), 0) FROM users WHERE uid != ?", (admin,))[0][0]
     by_days = conn.execute(
         "SELECT u.*, COUNT(*) AS value FROM users u JOIN checkins c ON c.uid = u.uid "
         "WHERE u.uid != ? GROUP BY u.uid ORDER BY value DESC, u.uid ASC LIMIT ?", (admin, size)).fetchall()
-    by_clicks = conn.execute(
-        "SELECT *, clicks AS value FROM users WHERE uid != ? AND clicks > 0 "
-        "ORDER BY clicks DESC, uid ASC LIMIT ?", (admin, size)).fetchall()
+    by_clicks = clicks.query(
+        conn, "SELECT *, clicks + pending_clicks(uid) AS value FROM users WHERE uid != ? AND value > 0 "
+        "ORDER BY value DESC, uid ASC LIMIT ?", (admin, size))
     tiers = rank_tiers(conn)
-    days = clicks = days_above = clicks_above = 0
+    days = my_clicks = days_above = clicks_above = 0
     if me is not None:
         days = conn.execute("SELECT COUNT(*) FROM checkins WHERE uid = ?", (me["uid"],)).fetchone()[0]
-        clicks = me["clicks"]
+        my_clicks = clicks.total(conn, me["uid"])
         days_above = conn.execute(
             "SELECT COUNT(*) FROM (SELECT 1 FROM checkins WHERE uid != ? GROUP BY uid HAVING COUNT(*) > ?)",
             (admin, days)).fetchone()[0]
-        clicks_above = conn.execute(
-            "SELECT COUNT(*) FROM users WHERE uid != ? AND clicks > ?", (admin, clicks)).fetchone()[0]
+        clicks_above = clicks.query(
+            conn, "SELECT COUNT(*) FROM users WHERE uid != ? AND clicks + pending_clicks(uid) > ?",
+            (admin, my_clicks))[0][0]
     return {
         "total_checkins": total_checkins,
         "total_clicks": total_clicks,
         "by_days": _entries(by_days, tiers),
         "by_clicks": _entries(by_clicks, tiers),
         "me_days": _me(me, by_days, days, days_above, tiers),
-        "me_clicks": _me(me, by_clicks, clicks, clicks_above, tiers),
+        "me_clicks": _me(me, by_clicks, my_clicks, clicks_above, tiers),
     }

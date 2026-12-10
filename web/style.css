@@ -75,7 +75,7 @@ button, .button {
   justify-content: center;
 }
 button:disabled { opacity: .5; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
 button.link { background: none; border: none; padding: 0; color: var(--accent); border-radius: 0; }
 button.link:disabled { color: var(--muted); }
 .icon-btn { padding: 4px 10px; border-radius: 8px; font-size: 20px; }
@@ -155,7 +155,7 @@ button.link:disabled { color: var(--muted); }
 .site-footer .version { font-size: 12px; opacity: .7; }
 
 /* 管理員：通知匣、被標記的帳號 */
-#view-notices, #view-images { width: 100%; max-width: 720px; }   /* 固定寬度，不隨內容（展開的通知）變寬 */
+#view-notices, #view-images, #view-upload { width: 100%; max-width: 720px; }   /* 固定寬度，不隨內容（展開的通知）變寬 */
 .notice-list { list-style: none; margin: 16px 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; }
 .notice-list li { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
 .notice-list li.unread { border-color: var(--accent); }
@@ -385,7 +385,22 @@ body.zhi-on { overflow: hidden; }
 .upload-bar { margin-top: 16px; }
 .upload-bar label.button { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); font-weight: 700; }
 .upload-bar label.button.busy { opacity: .5; pointer-events: none; }
-.sub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; }
+.upload-form { gap: 12px; }
+.upload-preview { max-width: min(240px, 100%); max-height: 240px; object-fit: contain; align-self: flex-start; border-radius: 10px; background: var(--panel-2); }
+.upload-send { display: flex; align-items: flex-end; gap: 10px; }
+.upload-send .source-field { margin-top: 0; flex: 1; min-width: 0; }
+.upload-send button { flex: none; }
+.pics-tabs { margin-top: 32px; }
+.sub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(120px, 30%), 1fr)); gap: 12px; width: 100%; }
+button.sub-item { display: block; padding: 0; border: none; }
+button.sub-item:hover img { opacity: .85; }
+#pic-dialog { padding: 0; width: fit-content; max-width: min(640px, calc(100vw - 32px)); }
+.pic-box { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px; min-width: min(280px, calc(100vw - 34px)); }
+.pic-box img { display: block; max-width: 100%; max-height: 64vh; object-fit: contain; border-radius: 8px; }
+.pic-box p { margin: 0; text-align: center; overflow-wrap: anywhere; }
+#pic-actions { justify-content: center; }
+button.danger { background: #a33; border-color: #a33; color: #fff; }
+.review-kind { margin: 0; font-weight: 700; color: var(--accent); }
 .sub-item { position: relative; border-radius: 10px; overflow: hidden; background: var(--panel-2); aspect-ratio: 1; }
 .sub-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .sub-status {
@@ -399,7 +414,9 @@ body.zhi-on { overflow: hidden; }
   color: var(--text);
 }
 .sub-status.approved { background: #2f9e5a; color: #fff; }
-.sub-status.rejected { background: #6b3a3a; color: #fff; }
+.sub-status.rejected, .sub-status.hidden { background: #6b3a3a; color: #fff; }
+.sub-status.denied { background: #2f9e5a; color: #fff; }
+.sub-status.takedown { background: #b06a12; color: #fff; }
 .source-field { max-width: 360px; width: 100%; margin-top: 12px; text-align: left; }
 #view-images h2 { margin-top: 32px; }
 .seg { gap: 8px; margin-bottom: 12px; }
@@ -453,6 +470,17 @@ dialog h2 { margin: 0 0 4px; }
 .avatar-edit .button { margin-bottom: 6px; }
 .preview { margin-top: 0; max-height: 300px; overflow-y: auto; }
 .dialog-actions { margin-top: 8px; }
+/* 寄送中：後面三個點輪流跳 */
+button.loading:disabled { opacity: 0.85; }
+.dots { display: inline-flex; gap: 4px; margin: 0.5em 0 0 6px; }
+.dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: dot-jump 1.2s ease-in-out infinite; }
+.dots i:nth-child(2) { animation-delay: 0.15s; }
+.dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes dot-jump { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-7px); } }
+#sent-dialog { width: min(360px, calc(100vw - 32px)); text-align: center; }
+#sent-dialog p { margin: 0 0 16px; line-height: 1.7; }
+#sent-dialog .dialog-actions { justify-content: center; }
+#sent-dialog button { min-width: 120px; }
 
 #toast {
   position: fixed;

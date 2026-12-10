@@ -11,11 +11,12 @@ from markdown_it import MarkdownIt
 from PIL import Image, ImageOps
 from pydantic import BaseModel
 
-from . import card, clock, config, images, limits, notices
+from . import card, clicks, clock, config, images, limits, notices
 from .checkin import stats
 from .db import get_db, transaction
 from .deps import admin_user, current_user, fail, optional_user
 from .i18n import norm_lang
+from .submissions import pending_count
 from .titles import DEFAULT_TITLE_COLOR, badge, fmt_uid, rank_tiers, valid_color
 
 router = APIRouter()
@@ -79,7 +80,7 @@ def profile(conn: sqlite3.Connection, user: sqlite3.Row, lang: str, private: boo
         "avatar_url": avatar_url(user),
         "total_days": total,
         "streak": streak,
-        "clicks": user["clicks"],
+        "clicks": clicks.total(conn, user["uid"]),
         "created_at": datetime.fromtimestamp(user["created_at"], timezone.utc).isoformat(),
     }
     if private:
@@ -87,8 +88,7 @@ def profile(conn: sqlite3.Connection, user: sqlite3.Row, lang: str, private: boo
         out["lang"] = user["lang"]
         out["is_admin"] = user["uid"] == config.ADMIN_UID
         if out["is_admin"]:
-            out["pending_reviews"] = conn.execute(
-                "SELECT COUNT(*) FROM submissions WHERE status = 'pending'").fetchone()[0]
+            out["pending_reviews"] = pending_count(conn)
             out["unread_notices"] = notices.unread_count(conn)
     return out
 

@@ -39,6 +39,10 @@ SMTP_USER = os.environ.get("SMTP_USER", "")
 SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
 MAIL_FROM = os.environ.get("MAIL_FROM") or "noreply@zhiwu-project.sahik.dev"
 
+# 寄驗證信前的真人驗證（Cloudflare Turnstile，captcha.py）。兩個都填才啟用
+TURNSTILE_SITE_KEY = os.environ.get("TURNSTILE_SITE_KEY", "").strip()
+TURNSTILE_SECRET = os.environ.get("TURNSTILE_SECRET", "").strip()
+
 # 小卡字型；沒設定時依序找 Noto Sans CJK（Docker）→ Windows 內建字型 → Pillow 預設字型
 FONT_REGULAR = os.environ.get("FONT_REGULAR", "")
 FONT_BOLD = os.environ.get("FONT_BOLD", "")
@@ -48,16 +52,19 @@ CODE_RESEND = 60             # 同一信箱 60 秒內不能重寄
 CODE_MAX_ATTEMPTS = 5        # 錯 5 次作廢
 IP_LIMIT = 10                # 同一 IP 10 分鐘最多寄 10 次
 IP_WINDOW = 10 * 60
+IP_DAY_LIMIT = 30            # 同一 IP 24 小時最多寄 30 封
+IP_DAY_WINDOW = 24 * 3600
 SESSION_TTL = 90 * 24 * 3600
 # 管理員不過期（發文腳本用 Bearer token）。改了 ADMIN_LOGIN 或 ADMIN_TOTP 重啟，舊的登入會全部失效
 ADMIN_SESSION_TTL = 100 * 365 * 24 * 3600
 ADMIN_COOKIE_MAX_AGE = 400 * 24 * 3600   # 瀏覽器 cookie 最多只認 400 天
 
-# 全站寄信上限：擋轟炸別人信箱，也避免把寄信服務的額度用光
-MAIL_LIMIT = 40
+# 寄信上限（mailquota.py）：擋轟炸別人信箱，也避免把寄信服務的額度用光
+MAIL_LIMIT = 40              # 全站 10 分鐘
 MAIL_WINDOW = 10 * 60
-MAIL_DAY_LIMIT = 400
+MAIL_DAY_LIMIT = int(os.environ.get("MAIL_DAY_LIMIT") or 300)   # 每個寄信帳號 24 小時
 MAIL_DAY_WINDOW = 24 * 3600
+MAIL_TO_LIMIT = 5            # 同一個收件人 24 小時
 
 # 請求大小上限
 BODY_MAX = 64 * 1024
@@ -103,6 +110,10 @@ ZHI_JITTER = 0.3                   # 網路抖動時最多可以提早這麼多�
 COOL_REJECTS = 5
 COOL_WINDOW = 10
 COOL_SECONDS = 10
+# 正在吱的人次數先放記憶體，停下來才寫回資料庫（clicks.py）
+ZHI_IDLE = 30                      # 幾秒沒吱就寫回去
+ZHI_HOLD = 300                     # 一直沒停的，最久放幾秒；當機或斷電最多少算這麼多
+ZHI_FLUSH = 10                     # 每幾秒看一次有沒有要寫的
 
 # 反作弊：多久檢查一次吱吱次數有沒有超過理論上限（見 anticheat.py）
 CHECK_INTERVAL = 3600

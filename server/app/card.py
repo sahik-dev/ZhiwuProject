@@ -21,6 +21,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from . import clock, config, images, limits
 from .checkin import stats
+from .clicks import total as total_clicks
 from .db import get_db
 from .deps import client_ip, fail
 from .i18n import norm_lang, t
@@ -224,14 +225,15 @@ def card_path(conn: sqlite3.Connection, uid: int, day: str) -> Path | None:
     if row is None:
         return None
     user = conn.execute("SELECT * FROM users WHERE uid = ?", (uid,)).fetchone()
+    n = total_clicks(conn, uid)
     folder = card_dir(uid)
     tiers = rank_tiers(conn)
     tier = uid_tier(uid, tiers) or "default"   # 名次變了 UID 的底色就變，要重畫
-    path = folder / f"{day}.v{CARD_VERSION}.c{user['clicks']}.{tier}.png"
+    path = folder / f"{day}.v{CARD_VERSION}.c{n}.{tier}.png"
     if path.exists():
         return path
     total, streak = stats(conn, uid, day)
-    img = render(user, day, row["meme"], total, streak, user["clicks"], source_of(row["meme"], conn), tiers)
+    img = render(user, day, row["meme"], total, streak, n, source_of(row["meme"], conn), tiers)
     folder.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
     with os.fdopen(fd, "wb") as f:

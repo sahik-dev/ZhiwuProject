@@ -123,11 +123,14 @@ def test_card_uses_default_image_when_gallery_empty(client, sent, frozen):
 
 
 def test_reset_progress_clears_clicks(client, sent, frozen):
-    from app import admin
+    from app import admin, clicks, db
 
     login(client, sent)
     client.post("/api/checkin")
     client.post("/api/zhi", json={"n": 1})
+    conn = db.connect()     # 重設是另一個程序跑的，清不到記憶體裡還沒寫的
+    clicks.flush(conn, everyone=True)
+    conn.close()
     admin.main(["reset-progress", "--yes"])
     today = client.get("/api/checkin/today").json()
     assert today["clicks"] == 0 and today["total_days"] == 0

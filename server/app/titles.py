@@ -9,7 +9,7 @@
 import re
 import sqlite3
 
-from . import config
+from . import clicks, config
 
 # 預設的特殊序號：底色、文字色（網頁的 web/style.css .uid.tier-* 用同樣的顏色）
 TIER_COLORS = {
@@ -31,12 +31,14 @@ def fmt_uid(uid: int) -> str:
 
 def rank_tiers(conn: sqlite3.Connection) -> dict[int, str]:
     """兩個排行榜前三名的 {uid: gold / silver / bronze}。名次和全服總榜一樣：不算管理員和 0 次，同分同名次。"""
-    rows = conn.execute(
+    rows = clicks.query(
+        conn,
         "SELECT uid, MIN(r) FROM ("
         "  SELECT uid, RANK() OVER (ORDER BY COUNT(*) DESC) AS r FROM checkins WHERE uid != ? GROUP BY uid"
         "  UNION ALL"
-        "  SELECT uid, RANK() OVER (ORDER BY clicks DESC) AS r FROM users WHERE uid != ? AND clicks > 0"
-        ") WHERE r <= 3 GROUP BY uid", (config.ADMIN_UID, config.ADMIN_UID)).fetchall()
+        "  SELECT uid, RANK() OVER (ORDER BY clicks + pending_clicks(uid) DESC) AS r FROM users "
+        "  WHERE uid != ? AND clicks + pending_clicks(uid) > 0"
+        ") WHERE r <= 3 GROUP BY uid", (config.ADMIN_UID, config.ADMIN_UID))
     return {uid: RANK_TIERS[r] for uid, r in rows}
 
 

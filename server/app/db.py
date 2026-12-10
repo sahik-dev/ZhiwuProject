@@ -3,7 +3,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 
-from . import clock, config
+from . import clicks, clock, config
 
 # init() 檢查管理員設定後填入；False 時管理員登入完全停用
 admin_ok = False
@@ -58,9 +58,10 @@ CREATE TABLE IF NOT EXISTS submissions (
     uid         INTEGER NOT NULL REFERENCES users(uid) ON DELETE CASCADE ON UPDATE CASCADE,
     day         TEXT NOT NULL,                     -- 上傳當天（clock.today()），算每日額度用
     ext         TEXT NOT NULL,                     -- jpg / png
-    status      TEXT NOT NULL DEFAULT 'pending',   -- pending / approved / rejected
+    status      TEXT NOT NULL DEFAULT 'pending',   -- pending / approved / rejected / deleted（本人刪了未通過的紀錄）
     meme        TEXT,                              -- 同意後的檔名，例如 zhiwu_14.jpg
     source      TEXT NOT NULL DEFAULT '',          -- 投稿者填的出處
+    takedown    TEXT NOT NULL DEFAULT '',          -- 申請下架：pending / denied（同意的看 memes.hidden_at）
     created_at  INTEGER NOT NULL,
     reviewed_at INTEGER
 );
@@ -72,6 +73,15 @@ CREATE TABLE IF NOT EXISTS memes (
     name      TEXT PRIMARY KEY,
     source    TEXT NOT NULL DEFAULT '',
     hidden_at INTEGER
+);
+
+-- 寄過的驗證信，算額度用（mailquota.py）。只留 24 小時，收件人只記雜湊
+CREATE TABLE IF NOT EXISTS mail_log (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    account TEXT NOT NULL,                -- 寄信帳號（SMTP_USER）
+    sent_at INTEGER NOT NULL,
+    ok      INTEGER NOT NULL DEFAULT 1,   -- 0 = 沒寄成功
+    to_hash TEXT NOT NULL DEFAULT ''
 );
 
 -- 管理員通知匣（notices.py）
@@ -99,6 +109,7 @@ def connect() -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 10000")
+    conn.create_function("pending_clicks", 1, clicks.pending)   # 還在記憶體、沒寫回來的吱吱次數
     return conn
 
 
@@ -129,8 +140,12 @@ _COLUMNS = {
         "title_color": "TEXT NOT NULL DEFAULT ''",
         "flagged_at": "INTEGER",
     },
+    "mail_log": {
+        "to_hash": "TEXT NOT NULL DEFAULT ''",
+    },
     "submissions": {
         "source": "TEXT NOT NULL DEFAULT ''",
+        "takedown": "TEXT NOT NULL DEFAULT ''",
     },
 }
 

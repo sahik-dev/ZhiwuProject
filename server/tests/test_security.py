@@ -72,13 +72,15 @@ def test_ipv6_64_shares_limit(client, sent):
     assert codes == [200] * config.IP_LIMIT + [429] * 2
 
 
-@pytest.mark.parametrize("name", ["MAIL_LIMIT", "MAIL_DAY_LIMIT"])
-def test_site_wide_mail_limit(client, sent, monkeypatch, name):
+@pytest.mark.parametrize("name,kind,detail", [("MAIL_LIMIT", "mail_burst", "3/3 · 10 min"),
+                                              ("MAIL_DAY_LIMIT", "mail_day", "me@gmail.com · 3/3 · 24 h")])
+def test_site_wide_mail_limit(client, sent, monkeypatch, name, kind, detail):
+    monkeypatch.setattr(config, "SMTP_USER", "me@gmail.com")
     monkeypatch.setattr(config, name, 3)
     codes = [ask(client, f"u{i}@example.com", f"203.0.113.{i}").status_code for i in range(5)]
     assert codes == [200, 200, 200, 429, 429] and len(sent) == 3
     conn = db.connect()
-    assert [(r["kind"], r["count"]) for r in conn.execute("SELECT * FROM notices")] == [("mail_limit", 2)]
+    assert [(r["kind"], r["count"], r["detail"]) for r in conn.execute("SELECT * FROM notices")] == [(kind, 2, detail)]
     conn.close()
 
 

@@ -5,7 +5,7 @@
 """
 import asyncio
 
-from . import clock, config, db, limits, notices
+from . import clicks, clock, config, db, limits, notices
 from .titles import fmt_uid
 
 
@@ -19,8 +19,9 @@ def check() -> list[int]:
     conn = db.connect()
     try:
         limit = click_limit(conn)
-        rows = conn.execute("SELECT uid, clicks FROM users WHERE clicks > ? AND uid != ? AND flagged_at IS NULL",
-                            (limit, config.ADMIN_UID)).fetchall()
+        rows = clicks.query(conn, "SELECT uid, clicks + pending_clicks(uid) AS clicks FROM users "
+                                  "WHERE clicks + pending_clicks(uid) > ? AND uid != ? AND flagged_at IS NULL",
+                            (limit, config.ADMIN_UID))
         for r in rows:
             conn.execute("UPDATE users SET flagged_at = ? WHERE uid = ?", (clock.ts(), r["uid"]))
             notices.add("flagged", r["uid"], f"{r['clicks']:,} > {limit:,}")

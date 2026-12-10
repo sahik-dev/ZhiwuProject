@@ -3,6 +3,7 @@
 流程：使用者上傳 → 重新編碼後存在 DATA_DIR/submissions/<id>.<ext>（pending）
       → 管理員同意：依 image/ 的命名規則存成 MEME_DIR/zhiwu_<下一號>.<ext>（memes.store_meme），之後的小卡就可能抽到
       → 管理員拒絕：刪掉檔案，紀錄保留（每日額度要算）
+本人可以：取消審核中的（額度還回去）、刪除未通過的紀錄（額度不還）、申請下架已加入的（管理員同意才下架）
 """
 import sqlite3
 from datetime import datetime, timezone
@@ -13,15 +14,16 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from . import clock, config, images, limits
-from .memes import clean_source, process_meme, store_meme, write_atomic
+from .memes import MEDIA_TYPES, clean_source, gallery_urls, process_meme, set_meme, store_meme, write_atomic
 from .db import get_db, transaction
 from .deps import admin_user, current_user, fail
 from .titles import badge, fmt_uid, rank_tiers
 
 router = APIRouter()
 
-MEDIA_TYPES = {"jpg": "image/jpeg", "png": "image/png", "jpeg": "image/jpeg",
-               "webp": "image/webp", "gif": "image/gif"}
+SELECT = "SELECT s.*, m.hidden_at AS meme_hidden FROM submissions s LEFT JOIN memes m ON m.name = s.meme "
+# 等管理員處理的：待審投稿、申請下架
+QUEUE = "(s.status = 'pending' OR (s.status = 'approved' AND s.takedown = 'pending' AND m.hidden_at IS NULL))"
 
 
 def submission_dir() -> Path:
@@ -37,7 +39,7 @@ def iso(ts: int | None) -> str | None:
 
 
 def image_url(row: sqlite3.Row) -> str | None:
-    return None if row["status"] == "rejected" else f"/api/submissions/{row['id']}/image"
+    return None if row["status"] in ("rejected", "deleted") else f"/api/submissions/{row['id']}/image"
 
 
 def used_today(conn: sqlite3.Connection, uid: int, day: str) -> int:
@@ -49,13 +51,29 @@ def quota(conn: sqlite3.Connection, uid: int) -> dict:
     return {"used": used, "limit": config.SUBMIT_PER_DAY, "remaining": max(0, config.SUBMIT_PER_DAY - used)}
 
 
+def get(conn: sqlite3.Connection, sid: int) -> sqlite3.Row | None:
+    return conn.execute(SELECT + "WHERE s.id = ?", (sid,)).fetchone()
+
+
+def state(row: sqlite3.Row) -> str:
+    """給畫面用的狀態：pending / rejected / approved / takedown（申請下架中）/ denied（不同意下架）/ hidden（已下架）"""
+    if row["status"] != "approved":
+        return row["status"]
+    if row["meme_hidden"]:
+        return "hidden"
+    return {"pending": "takedown", "denied": "denied"}.get(row["takedown"], "approved")
+
+
 def item(row: sqlite3.Row) -> dict:
-    return {"id": row["id"], "status": row["status"], "created_at": iso(row["created_at"]),
-            "image_url": image_url(row), "source": row["source"]}
+    url = image_url(row)
+    shown = row["status"] == "approved" and row["meme"] and not row["meme_hidden"]
+    return {"id": row["id"], "status": row["status"], "state": state(row), "created_at": iso(row["created_at"]),
+            "image_url": url, "thumb_url": gallery_urls(row["meme"])["thumb_url"] if shown else url,
+            "source": row["source"]}
 
 
 def pending_count(conn: sqlite3.Connection) -> int:
-    return conn.execute("SELECT COUNT(*) FROM submissions WHERE status = 'pending'").fetchone()[0]
+    return conn.execute(f"SELECT COUNT(*) FROM ({SELECT} WHERE {QUEUE})").fetchone()[0]
 
 
 # ---------- 使用者 ----------
@@ -82,15 +100,47 @@ def upload(file: UploadFile = File(...), source: str = Form(""), user=Depends(cu
             fail(429, "quota_exceeded")
         cur = conn.execute("INSERT INTO submissions(uid, day, ext, source, created_at) VALUES (?, ?, ?, ?, ?)",
                            (user["uid"], day, ext, source, clock.ts()))
-        row = conn.execute("SELECT * FROM submissions WHERE id = ?", (cur.lastrowid,)).fetchone()
+        row = get(conn, cur.lastrowid)
         write_atomic(pending_path(row), body)
     return {"item": item(row), **quota(conn, user["uid"])}
 
 
 @router.get("/api/submissions")
 def my_submissions(user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
-    rows = conn.execute("SELECT * FROM submissions WHERE uid = ? ORDER BY id DESC LIMIT 30", (user["uid"],))
+    rows = conn.execute(SELECT + "WHERE s.uid = ? AND s.status != 'deleted' ORDER BY s.id DESC LIMIT 200", (user["uid"],))
     return {**quota(conn, user["uid"]), "items": [item(r) for r in rows]}
+
+
+def _mine(conn: sqlite3.Connection, sid: int, user: sqlite3.Row) -> sqlite3.Row:
+    row = get(conn, sid)
+    if row is None or row["uid"] != user["uid"] or row["status"] == "deleted":
+        fail(404, "not_found")
+    return row
+
+
+@router.delete("/api/submissions/{sid}")
+def remove(sid: int, user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """審核中：取消投稿，額度還回去。未通過：刪除紀錄，額度不還。"""
+    with transaction(conn):
+        row = _mine(conn, sid, user)
+        if row["status"] == "pending":
+            conn.execute("DELETE FROM submissions WHERE id = ?", (sid,))
+        elif row["status"] == "rejected":
+            conn.execute("UPDATE submissions SET status = 'deleted' WHERE id = ?", (sid,))
+        else:
+            fail(409, "already_reviewed")
+    pending_path(row).unlink(missing_ok=True)
+    return quota(conn, user["uid"])
+
+
+@router.post("/api/submissions/{sid}/takedown")
+def ask_takedown(sid: int, user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+    """申請下架已加入的圖；管理員不同意過就不能再申請。"""
+    with transaction(conn):
+        if state(_mine(conn, sid, user)) != "approved":
+            fail(409, "already_reviewed")
+        conn.execute("UPDATE submissions SET takedown = 'pending' WHERE id = ?", (sid,))
+    return item(get(conn, sid))
 
 
 @router.get("/api/submissions/{sid}/image")
@@ -116,16 +166,17 @@ def submission_image(sid: int, user=Depends(current_user), conn: sqlite3.Connect
 
 @router.get("/api/admin/submissions")
 def next_pending(admin=Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
-    """最舊的一張待審投稿（一張一張審）。"""
+    """最舊的一張待審投稿或下架申請（一張一張審）。"""
     row = conn.execute(
-        "SELECT s.*, u.display_name, u.title, u.title_color FROM submissions s JOIN users u ON u.uid = s.uid "
-        "WHERE s.status = 'pending' ORDER BY s.id LIMIT 1").fetchone()
+        "SELECT s.*, m.hidden_at AS meme_hidden, u.display_name, u.title, u.title_color FROM submissions s "
+        f"JOIN users u ON u.uid = s.uid LEFT JOIN memes m ON m.name = s.meme WHERE {QUEUE} ORDER BY s.id LIMIT 1").fetchone()
     left = pending_count(conn)
     if row is None:
         return {"item": None, "pending": left}
     return {
         "item": {
             **item(row),
+            "kind": "upload" if row["status"] == "pending" else "takedown",
             "uploader": {"uid": row["uid"], "uid_str": fmt_uid(row["uid"]), **badge(row, rank_tiers(conn)),
                          "display_name": row["display_name"]},
         },
@@ -171,3 +222,22 @@ def reject(sid: int, admin=Depends(admin_user), conn: sqlite3.Connection = Depen
     pending_path(row).unlink(missing_ok=True)
     print(f"[review] rejected #{sid} from UID {fmt_uid(row['uid'])}", flush=True)
     return {"id": sid, "status": "rejected", "pending": pending_count(conn)}
+
+
+class TakedownIn(BaseModel):
+    approve: bool
+
+
+@router.post("/api/admin/submissions/{sid}/takedown")
+def review_takedown(sid: int, body: TakedownIn, admin=Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
+    with transaction(conn):
+        row = get(conn, sid)
+        if row is None:
+            fail(404, "not_found")
+        if state(row) != "takedown":
+            fail(409, "already_reviewed")
+        conn.execute("UPDATE submissions SET takedown = ? WHERE id = ?", ("" if body.approve else "denied", sid))
+        if body.approve:
+            set_meme(conn, row["meme"], hidden=True)
+    print(f"[review] takedown {'approved' if body.approve else 'denied'} #{sid} {row['meme']}", flush=True)
+    return {"id": sid, "state": state(get(conn, sid)), "pending": pending_count(conn)}

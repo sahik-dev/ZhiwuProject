@@ -12,7 +12,7 @@ from collections import deque
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 
-from . import clock, config, db, limits, mailer, notices, totp
+from . import captcha, clock, config, db, limits, mailer, mailquota, notices, totp
 from .db import get_db, get_meta, set_meta, transaction
 from .deps import client_ip, current_user, fail, session_token, sha256
 from .i18n import norm_lang
@@ -21,8 +21,9 @@ from .users import create_user, profile
 router = APIRouter()
 
 _ip_mail = limits.Window("IP_LIMIT", "IP_WINDOW")              # 同一 IP 的寄信次數
-_all_mail = limits.Window("MAIL_LIMIT", "MAIL_WINDOW")         # 全站的寄信次數
-_day_mail = limits.Window("MAIL_DAY_LIMIT", "MAIL_DAY_WINDOW")
+_ip_day = limits.Window("IP_DAY_LIMIT", "IP_DAY_WINDOW")
+# 額度不夠時告訴使用者的錯誤代碼
+_FULL = {"mail_to": "mail_to_limit", "mail_day": "mail_day_full", "mail_burst": "mail_busy"}
 _send_times: deque = deque(maxlen=20)   # 最近實際寄信花的秒數；管理員不寄信，用它等差不多久
 
 
@@ -39,16 +40,9 @@ def norm_email(email: str) -> str:
     return email
 
 
-def mail_allowed() -> bool:
-    for window, name in ((_day_mail, "24 h"), (_all_mail, "10 min")):
-        if not window.allow("all"):
-            notices.add("mail_limit", None, name)
-            return False
-    return True
-
-
 class CodeRequest(BaseModel):
     email: str
+    captcha: str = ""
     lang: str = config.DEFAULT_LANG
 
 
@@ -68,8 +62,20 @@ def request_code(body: CodeRequest, request: Request, conn: sqlite3.Connection =
     old = conn.execute("SELECT last_sent_at FROM login_codes WHERE email = ?", (email,)).fetchone()
     if old and now - old["last_sent_at"] < config.CODE_RESEND:
         fail(429, "too_many_requests")
-    if not _ip_mail.allow(limits.ip_key(client_ip(request))) or not mail_allowed():
+    ip = limits.ip_key(client_ip(request))
+    if not _ip_mail.allow(ip) or _ip_day.full(ip):
         fail(429, "too_many_requests")
+    if not captcha.ok(body.captcha):
+        fail(403, "captcha_failed")
+    # 管理員不寄信也佔一封：不佔的話，額度快滿時可以試出哪個是管理員
+    mail_id, full = mailquota.take(conn, email)
+    if full in ("mail_day", "mail_burst"):
+        detail = (f"{mailquota.account()} · {config.MAIL_DAY_LIMIT}/{config.MAIL_DAY_LIMIT} · {config.MAIL_DAY_WINDOW // 3600} h"
+                  if full == "mail_day" else f"{config.MAIL_LIMIT}/{config.MAIL_LIMIT} · {config.MAIL_WINDOW // 60} min")
+        notices.add(full, None, detail)
+    if full:
+        fail(429, _FULL[full])
+    _ip_day.allow(ip)   # 真的要寄了才算，不然額度用完時一直按的人隔天也不能用
 
     # secrets 才是密碼學安全的亂數
     code = f"{secrets.randbelow(10**6):06d}"
@@ -91,8 +97,10 @@ def request_code(body: CodeRequest, request: Request, conn: sqlite3.Connection =
     except Exception as e:
         print("Error sending email:", e, flush=True)
         conn.execute("DELETE FROM login_codes WHERE email = ?", (email,))
-        notices.add("mail_failed", None, type(e).__name__)
-        fail(502, "send_failed")
+        mailquota.failed(conn, mail_id)
+        kind, detail = mailer.why_failed(e)
+        notices.add(kind, None, detail)
+        fail(502, "mail_day_full" if kind == "mail_quota" else "send_failed")
     return sent
 
 

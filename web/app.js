@@ -35,6 +35,12 @@ const state = {
   zhiCoolUntil: 0,    // 冷靜到什麼時候
   noticeCount: 0,     // 通知匣已經載入幾則
   gallery: [],        // 管理圖片：圖庫清單
+  uploadFile: null,   // 圖庫：選好、還沒按確認的投稿
+  uploading: false,
+  uploadLeft: 0,      // 今天還能投稿幾張
+  picsTab: "all",     // 圖庫現在看的是 all（所有圖片）/ mine（我的投稿）
+  picsAll: [],
+  picsMine: [],
   galleryHidden: false, // 管理圖片：現在看的是已下架的
   zhiLastAt: 0,       // 上一次繼續吱吱的時間
   zhiSentAt: 0,       // 上一次把吱吱送給伺服器的時間
@@ -107,7 +113,7 @@ async function api(method, path, body) {
 
 function errText(e) {
   const key = `err.${e?.code || "unknown"}`;
-  return key in state.dict ? t(key) : t("err.unknown");
+  return (key in state.dict ? t(key) : t("err.unknown")) + (e?.hint ? ` (${e.hint})` : "");
 }
 
 function showError(el, e) {
@@ -198,10 +204,89 @@ function startResendCountdown(seconds) {
   state.resendTimer = setInterval(tick, 1000);
 }
 
-async function sendCode() {
-  const r = await api("POST", "/api/auth/request-code", { email: state.email, lang: state.lang });
+// 真人驗證（Cloudflare Turnstile）。伺服器沒有設定時 key 是空的，直接略過
+const TURNSTILE_KEY = document.querySelector('meta[name="turnstile-key"]')?.content || "";
+let turnstileLoad = null;
+
+function loadTurnstile() {
+  turnstileLoad ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    const fail = () => { turnstileLoad = null; s.remove(); reject(new ApiError("captcha_load", 0)); };
+    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    s.onload = () => (window.turnstile ? resolve(window.turnstile) : fail());
+    s.onerror = fail;
+    document.head.append(s);
+  });
+  return turnstileLoad;
+}
+
+/** 在 anchor 上面做真人驗證，需要使用者動手時才會顯示框框（onWait(true)）。每次都重新驗證（token 只能用一次）。 */
+async function humanToken(anchor, onWait) {
+  if (!TURNSTILE_KEY) return "";
+  const ts = await loadTurnstile();
+  const box = document.createElement("div");
+  anchor.before(box);
+  let id;
+  try {
+    return await new Promise((resolve, reject) => {
+      const fail = (code) => {
+        // 110xxx、400xxx 是設定錯（金鑰、網域沒加進 Turnstile），重新整理也沒用
+        const err = new ApiError(/^(110|400)\d{3}$/.test(code) ? "captcha_config" : "captcha_failed", 0);
+        err.hint = code;
+        reject(err);
+        return true;
+      };
+      id = ts.render(box, {
+        sitekey: TURNSTILE_KEY,
+        language: state.lang.toLowerCase(),
+        theme: "dark",
+        size: box.clientWidth >= 300 ? "flexible" : "compact", // 電腦的側欄放不下一般大小
+        appearance: "interaction-only",
+        retry: "never",
+        "before-interactive-callback": () => onWait(true),
+        "after-interactive-callback": () => onWait(false),
+        callback: resolve,
+        "error-callback": fail,
+        "timeout-callback": () => fail("timeout"),
+        "unsupported-callback": () => fail("unsupported"),
+      });
+    });
+  } finally {
+    if (id !== undefined) ts.remove(id);
+    box.remove();
+  }
+}
+
+/** 按鈕變成「文字＋三個跳動的點」；結束時自己拿掉 loading、填回原本的字。 */
+function showDots(button, text) {
+  const dots = document.createElement("span");
+  dots.className = "dots";
+  dots.append(...[0, 1, 2].map(() => document.createElement("i")));
+  button.replaceChildren(text, dots);
+  button.classList.add("loading");
+}
+
+async function sendCode(button, anchor = button) {
+  showError($("auth-error"), null);
+  const text = button.textContent;
+  const loading = (waiting) => { // 「寄送中」＋三個跳動的點；等使用者勾選時不跳
+    if (!waiting) { showDots(button, t("auth.sending")); return; }
+    button.classList.remove("loading");
+    button.textContent = t("auth.check_box");
+  };
+  loading(false);
+  let r;
+  try {
+    const captcha = await humanToken(anchor, loading);
+    loading(false);
+    r = await api("POST", "/api/auth/request-code", { email: state.email, lang: state.lang, captcha });
+  } finally {
+    button.classList.remove("loading");
+    button.textContent = text;
+  }
   showCodeStep(true);
   startResendCountdown(r.resend_in);
+  if (!$("sent-dialog").open) $("sent-dialog").showModal();
 }
 
 async function withBusy(button, fn) {
@@ -214,9 +299,10 @@ function bindAuth() {
     ev.preventDefault();
     state.email = $("email").value.trim();
     withBusy(ev.submitter || $("email-form").querySelector("button"), async () => {
-      try { await sendCode(); } catch (e) { showError($("auth-error"), e); }
+      try { await sendCode($("email-form").querySelector("button")); } catch (e) { showError($("auth-error"), e); }
     });
   });
+  $("email").addEventListener("focus", () => { if (TURNSTILE_KEY) loadTurnstile().catch(() => {}); }, { once: true });
 
   $("code-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -241,8 +327,16 @@ function bindAuth() {
   });
 
   $("resend").addEventListener("click", async () => {
-    try { await sendCode(); } catch (e) { showError($("auth-error"), e); }
+    $("resend").disabled = true;
+    try {
+      await sendCode($("resend"), $("resend").parentElement);
+    } catch (e) {
+      $("resend").disabled = false;
+      showError($("auth-error"), e);
+    }
   });
+
+  $("sent-dialog").addEventListener("close", () => $("code").focus());
 
   $("change-email").addEventListener("click", () => {
     clearInterval(state.resendTimer);
@@ -793,73 +887,196 @@ function showView(id) {
   if (id !== "view-checkin") { clearInterval(state.resetTimer); closeStage(); state.guestOn = false; }
 }
 
-// ---------- 投稿迷因圖 ----------
+// ---------- 圖庫：投稿（一次一張，按確認才上傳）、所有圖片、我的投稿 ----------
 
-function renderUploads(r) {
-  $("upload-quota").textContent = t("upload.remaining", { n: r.remaining, max: r.limit });
-  $("upload-pick").classList.toggle("busy", r.remaining <= 0);
-  const list = $("upload-list");
-  list.replaceChildren();
-  $("upload-empty").hidden = r.items.length > 0;
-  for (const it of r.items) {
-    const box = document.createElement("div");
-    box.className = "sub-item";
-    if (it.image_url) {
-      const img = document.createElement("img");
-      img.src = it.image_url;
-      img.alt = "";
-      img.loading = "lazy";
-      box.append(img);
-    }
-    const badge = document.createElement("span");
-    badge.className = `sub-status ${it.status}`;
-    badge.textContent = t(`upload.status.${it.status}`);
-    box.append(badge);
-    list.append(box);
+function setUploadFile(file) {
+  const img = $("upload-preview");
+  if (img.src) URL.revokeObjectURL(img.src);
+  img.removeAttribute("src");
+  state.uploadFile = file;
+  if (file) img.src = URL.createObjectURL(file);
+  img.hidden = !file;
+  updateUploadButton();
+}
+
+function updateUploadButton() {
+  const left = state.uploadLeft > 0;
+  $("upload-pick").classList.toggle("busy", state.uploading || !left);
+  $("upload-send").disabled = state.uploading || !left || !state.uploadFile;
+}
+
+async function sendUpload() {
+  if (!state.uploadFile || state.uploading) return;
+  const btn = $("upload-send");
+  state.uploading = true;
+  updateUploadButton();
+  showError($("upload-error"), null);
+  showDots(btn, t("upload.sending"));
+  const fd = new FormData();
+  fd.append("file", state.uploadFile);
+  fd.append("source", $("upload-source").value);
+  try {
+    await api("POST", "/api/submissions", fd);
+    toast(t("upload.done"));
+    setUploadFile(null);
+    $("upload-source").value = "";
+    state.picsTab = "mine";
+  } catch (e) { // 圖和出處留著，可以再按一次
+    showError($("upload-error"), e);
+  } finally {
+    state.uploading = false;
+    btn.classList.remove("loading");
+    btn.textContent = t("upload.confirm");
+    updateUploadButton();
+  }
+  await loadPics();
+}
+
+async function loadPics() {
+  try {
+    const [all, mine] = await Promise.all([api("GET", "/api/gallery"), api("GET", "/api/submissions")]);
+    state.picsAll = all.items;
+    state.picsMine = mine.items;
+    state.uploadLeft = mine.remaining;
+    $("upload-quota").textContent = t("upload.remaining", { n: mine.remaining, max: mine.limit });
+    updateUploadButton();
+    renderPics();
+  } catch (e) {
+    if (e.status === 401) { location.replace("/"); return; }
+    toast(errText(e));
   }
 }
 
-async function refreshUploads() {
-  try {
-    renderUploads(await api("GET", "/api/submissions"));
-  } catch (e) {
-    showError($("upload-error"), e);
-    $("upload-pick").classList.remove("busy");
+function renderPics() {
+  const mine = state.picsTab === "mine";
+  $("pics-all").textContent = t("pics.all", { n: fmtNum(state.picsAll.length) });
+  $("pics-mine").textContent = t("pics.mine", { n: fmtNum(state.picsMine.length) });
+  for (const [id, on] of [["pics-all", !mine], ["pics-mine", mine]]) {
+    $(id).classList.toggle("on", on);
+    $(id).setAttribute("aria-pressed", String(on));
   }
+  const items = mine ? state.picsMine : state.picsAll;
+  $("pics-empty").textContent = t(mine ? "upload.empty" : "pics.empty");
+  $("pics-empty").hidden = items.length > 0;
+  $("pics-grid").replaceChildren(...items.map(mine ? minePic : allPic));
+}
+
+function picTile(thumb, label, onClick) {
+  const box = document.createElement("button");
+  box.type = "button";
+  box.className = "sub-item";
+  box.setAttribute("aria-label", label);
+  if (thumb) {
+    const img = document.createElement("img");
+    img.src = thumb;
+    img.alt = "";
+    img.loading = "lazy";
+    box.append(img);
+  }
+  box.addEventListener("click", onClick);
+  return box;
+}
+
+function allPic(m) {
+  return picTile(m.thumb_url, m.name, () => {
+    const a = document.createElement("a");
+    a.className = "button primary";
+    a.href = `${m.image_url}&download=1`;
+    a.download = m.name;
+    a.textContent = t("pics.download");
+    openPic(m.image_url, "", m.source, a);
+  });
+}
+
+function minePic(it) {
+  const label = t(`upload.status.${it.state}`);
+  const url = `/api/submissions/${it.id}`;
+  const box = picTile(it.thumb_url, label, () => {
+    let action = null;
+    if (it.state === "pending") action = twiceButton("pics.cancel", () => picAction("DELETE", url, "pics.canceled"));
+    else if (it.state === "approved") action = twiceButton("pics.takedown", () => picAction("POST", `${url}/takedown`, "pics.requested"));
+    else if (it.state === "rejected") action = twiceButton("pics.delete", () => picAction("DELETE", url, "pics.deleted"));
+    else if (it.state === "denied") {
+      action = document.createElement("button");
+      action.type = "button";
+      action.disabled = true;
+      action.textContent = t("pics.denied");
+    }
+    openPic(it.image_url, it.state === "rejected" ? t("pics.rejected") : label, it.source, action);
+  });
+  const badge = document.createElement("span");
+  badge.className = `sub-status ${it.state}`;
+  badge.textContent = label;
+  box.append(badge);
+  return box;
+}
+
+/** 要按兩次才會執行的按鈕，避免誤觸。 */
+function twiceButton(key, run) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = t(key);
+  let armed = false;
+  btn.addEventListener("click", () => {
+    if (armed) { withBusy(btn, run); return; }
+    armed = true;
+    btn.textContent = t("pics.again");
+    btn.classList.add("danger");
+  });
+  return btn;
+}
+
+async function picAction(method, url, doneKey) {
+  try {
+    await api(method, url);
+    toast(t(doneKey));
+  } catch (e) {
+    // 管理員剛好審完或下架：重新載入就會看到新的狀態
+    if (e.code !== "already_reviewed" && e.code !== "not_found") { toast(errText(e)); return; }
+  }
+  $("pic-dialog").close();
+  await loadPics();
+}
+
+function openPic(src, text, source, action) {
+  const img = $("pic-img");
+  img.removeAttribute("src"); // 不要閃一下上一張
+  if (src) img.src = src;
+  img.hidden = !src;
+  $("pic-text").textContent = text;
+  $("pic-text").hidden = !text;
+  $("pic-source").textContent = source ? t("pics.source", { source }) : "";
+  $("pic-source").hidden = !source;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = t("install.close");
+  close.addEventListener("click", () => $("pic-dialog").close());
+  $("pic-actions").replaceChildren(...(action ? [action] : []), close);
+  $("pic-dialog").showModal();
 }
 
 async function showUpload() {
+  if (location.pathname !== "/gallery") history.replaceState(null, "", "/gallery"); // 1.3 以前的 /upload
   showView("view-upload");
-  document.title = `${t("nav.upload")} · ${SITE_TITLE}`;
-  showError($("upload-error"), null);
+  document.title = `${t("nav.gallery")} · ${SITE_TITLE}`;
   if (!state.me) { location.replace("/"); return; }
-  await refreshUploads();
+  await loadPics();
 }
 
 function bindUpload() {
-  $("upload-file").addEventListener("change", async (ev) => {
-    const files = [...ev.target.files];
+  $("upload-file").addEventListener("change", (ev) => {
+    const file = ev.target.files[0];
     ev.target.value = "";
-    if (!files.length) return;
-    $("upload-pick").classList.add("busy");
-    showError($("upload-error"), null);
-    let ok = 0;
-    for (const file of files) { // 一張一張傳，額度用完就停
-      if (file.size > SUBMIT_MAX_BYTES) { showError($("upload-error"), { code: "file_too_large" }); continue; }
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("source", $("upload-source").value);
-      try {
-        await api("POST", "/api/submissions", fd);
-        ok++;
-      } catch (e) {
-        showError($("upload-error"), e);
-        if (e.code === "quota_exceeded" || e.code === "too_frequent") break;
-      }
-    }
-    if (ok) { toast(t("upload.done", { n: ok })); $("upload-source").value = ""; }
-    await refreshUploads();
+    if (!file) return;
+    showError($("upload-error"), file.size > SUBMIT_MAX_BYTES ? { code: "file_too_large" } : null);
+    if (file.size <= SUBMIT_MAX_BYTES) setUploadFile(file);
   });
+  $("upload-form").addEventListener("submit", (ev) => { ev.preventDefault(); sendUpload(); });
+  for (const tab of ["all", "mine"]) {
+    $(`pics-${tab}`).addEventListener("click", () => { state.picsTab = tab; renderPics(); });
+  }
+  // 點框外面（背景）就關；Esc 是 dialog 內建的
+  $("pic-dialog").addEventListener("click", (ev) => { if (ev.target === $("pic-dialog")) $("pic-dialog").close(); });
 }
 
 // ---------- 管理圖片：審核投稿（一張一張）、新增、圖庫 ----------
@@ -881,6 +1098,12 @@ async function loadReview() {
     showUid($("review-uid"), it.uploader);
     $("review-time").textContent = new Date(it.created_at).toLocaleString(HTML_LANG[state.lang]);
     $("review-source").value = it.source || "";
+    const takedown = it.kind === "takedown"; // 投稿者申請下架
+    $("review-item").dataset.kind = it.kind;
+    $("review-kind").hidden = !takedown;
+    $("review-source-field").hidden = takedown;
+    $("review-approve").textContent = t(takedown ? "review.takedown_ok" : "review.approve");
+    $("review-reject").textContent = t(takedown ? "review.takedown_no" : "review.reject");
   } catch (e) {
     if (e.status === 401 || e.status === 403) { location.replace("/"); return; }
     toast(errText(e));
@@ -1002,9 +1225,14 @@ function bindReview() {
     const sid = $("review-item").dataset.id;
     buttons.forEach((b) => { b.disabled = true; });
     try {
-      const body = action === "approve" ? { source: $("review-source").value } : undefined;
-      await api("POST", `/api/admin/submissions/${sid}/${action}`, body);
-      toast(t(`review.${action}d`));
+      if ($("review-item").dataset.kind === "takedown") {
+        await api("POST", `/api/admin/submissions/${sid}/takedown`, { approve: action === "approve" });
+        toast(t(action === "approve" ? "review.takedown_done" : "review.takedown_denied"));
+      } else {
+        const body = action === "approve" ? { source: $("review-source").value } : undefined;
+        await api("POST", `/api/admin/submissions/${sid}/${action}`, body);
+        toast(t(action === "approve" ? "review.approved" : "review.rejected"));
+      }
       if (action === "approve") loadGallery();
     } catch (e) {
       // 已經審過（例如另一個分頁）就直接跳下一張
@@ -1063,6 +1291,12 @@ function noticeItem(n) {
     d.textContent = n.detail;
     body.append(d);
   }
+  const help = `notice_help.${n.kind}`;
+  if (state.dict[help]) { // 要怎麼處理
+    const d = document.createElement("div");
+    d.textContent = t(help);
+    body.append(d);
+  }
   const time = document.createElement("div");
   time.className = "hint";
   const created = new Date(n.created_at).toLocaleString(HTML_LANG[state.lang]);
@@ -1074,10 +1308,20 @@ function noticeItem(n) {
   return li;
 }
 
+function renderMailQuota(m) {
+  let s = t("notices.mail", { account: m.account, used: fmtNum(m.used), limit: fmtNum(m.limit) });
+  if (m.resume_at) {
+    s += t("notices.mail_full", { time: new Date(m.resume_at * 1000).toLocaleString(HTML_LANG[state.lang],
+      { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) });
+  }
+  $("notices-mail").textContent = s;
+}
+
 async function loadNotices(reset) {
   try {
     if (reset) state.noticeCount = 0;
     const r = await api("GET", `/api/admin/notices?offset=${state.noticeCount}`);
+    renderMailQuota(r.mail);
     if (reset) $("notices-list").replaceChildren();
     $("notices-list").append(...r.items.map(noticeItem));
     state.noticeCount += r.items.length;
@@ -1337,7 +1581,7 @@ async function route() {
   document.title = HOME_TITLE;
   const m = location.pathname.match(/^\/u\/(\d+)$/);
   if (m) return showUser(m[1]);
-  if (location.pathname === "/upload") return showUpload();
+  if (location.pathname === "/gallery" || location.pathname === "/upload") return showUpload();
   if (location.pathname === "/images" || location.pathname === "/review") return showImages();
   if (location.pathname === "/notices") return showNotices();
   if (location.pathname === "/leaderboard") return showLeaderboard();

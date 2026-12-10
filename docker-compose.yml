@@ -19,6 +19,9 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-noreply@zhiwu-project.sahik.dev}
+      MAIL_DAY_LIMIT: ${MAIL_DAY_LIMIT:-300}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET: ${TURNSTILE_SECRET:-}
       ADMIN_LOGIN: ${ADMIN_LOGIN:-}
       ADMIN_TOTP: ${ADMIN_TOTP:-}
       TZ: Asia/Taipei            # 容器時區（log、date）；換日邏輯在程式裡固定用台灣時間 04:00
