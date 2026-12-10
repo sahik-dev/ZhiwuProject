@@ -143,7 +143,7 @@
   "images.saved": "업데이트했어요",
   "images.preview": "미리보기",
   "source.label": "출처 (선택)",
-  "source.placeholder": "예: x@sthkm3",
+  "source.placeholder": "예: x@sahik",
   "err.source_too_long": "출처는 40자까지예요",
   "err.unsupported_format": "JPG, PNG, WEBP만 지원해요 (GIF 불가)",
   "nav.leaderboard": "전체 랭킹",

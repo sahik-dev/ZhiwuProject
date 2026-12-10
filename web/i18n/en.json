@@ -143,7 +143,7 @@
   "images.saved": "Updated",
   "images.preview": "Preview",
   "source.label": "Source (optional)",
-  "source.placeholder": "e.g. x@sthkm3",
+  "source.placeholder": "e.g. x@sahik",
   "err.source_too_long": "Source can be up to 40 characters",
   "err.unsupported_format": "Only JPG, PNG and WEBP are supported (no GIF)",
   "nav.leaderboard": "Leaderboard",

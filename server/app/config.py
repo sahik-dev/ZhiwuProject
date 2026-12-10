@@ -37,7 +37,7 @@ SMTP_HOST = os.environ.get("SMTP_HOST") or "smtp.gmail.com"
 SMTP_PORT = int(os.environ.get("SMTP_PORT") or 465)   # 465 = SSL；587 = STARTTLS
 SMTP_USER = os.environ.get("SMTP_USER", "")
 SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
-MAIL_FROM = os.environ.get("MAIL_FROM") or "noreply@zhiwu-project.sthkm3.org"
+MAIL_FROM = os.environ.get("MAIL_FROM") or "noreply@zhiwu-project.sahik.dev"
 
 # 小卡字型；沒設定時依序找 Noto Sans CJK（Docker）→ Windows 內建字型 → Pillow 預設字型
 FONT_REGULAR = os.environ.get("FONT_REGULAR", "")

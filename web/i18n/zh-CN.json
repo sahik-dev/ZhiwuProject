@@ -143,7 +143,7 @@
   "images.saved": "已更新",
   "images.preview": "预览",
   "source.label": "出处（选填）",
-  "source.placeholder": "例如 x@sthkm3",
+  "source.placeholder": "例如 x@sahik",
   "err.source_too_long": "出处最多 40 个字",
   "err.unsupported_format": "只支持 JPG、PNG、WEBP（不收 GIF）",
   "nav.leaderboard": "全服总榜",

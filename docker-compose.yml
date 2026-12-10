@@ -1,6 +1,6 @@
 # 吱鼯計畫：簽到伺服器（FastAPI + SQLite）與網站
 # 用法：複製 .env.example 成 .env 後執行 docker compose up -d --build
-# 對外：cloudflared 的 Public Hostname zhiwu-project.sthkm3.org → http://zhiwuproject:2040
+# 對外：cloudflared 的 Public Hostname zhiwu-project.sahik.dev → http://zhiwuproject:2040
 
 name: zhiwuproject
 
@@ -18,7 +18,7 @@ services:
       SMTP_PORT: ${SMTP_PORT:-465}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      MAIL_FROM: ${MAIL_FROM:-noreply@zhiwu-project.sthkm3.org}
+      MAIL_FROM: ${MAIL_FROM:-noreply@zhiwu-project.sahik.dev}
       ADMIN_LOGIN: ${ADMIN_LOGIN:-}
       ADMIN_TOTP: ${ADMIN_TOTP:-}
       TZ: Asia/Taipei            # 容器時區（log、date）；換日邏輯在程式裡固定用台灣時間 04:00

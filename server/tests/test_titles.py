@@ -2,7 +2,7 @@
 import sqlite3
 
 from app import admin, config, db
-from app.titles import text_on
+from app.titles import TIER_COLORS, badge_colors, text_on
 
 from .conftest import admin_code, admin_verify, login
 
@@ -113,3 +113,31 @@ def test_old_database_gets_new_columns(client, sent):
     db.init()
     u = client.get("/api/me").json()
     assert u["title"] == "" and u["title_color"] is None and u["uid_str"] == "00000001"
+
+
+def test_assigned_color_beats_rank_color(client, sent):
+    login(client, sent)
+    conn = db.connect()
+    user = conn.execute("SELECT * FROM users WHERE uid = 1").fetchone()
+    assert badge_colors(user, {1: "gold"}) == TIER_COLORS["gold"]
+    conn.execute("UPDATE users SET title_color = '#000000' WHERE uid = 1")
+    user = conn.execute("SELECT * FROM users WHERE uid = 1").fetchone()
+    conn.close()
+    assert badge_colors(user, {1: "gold"}) == ((0, 0, 0), (255, 255, 255))
+
+
+def test_card_redrawn_when_rank_changes(client, sent):
+    login(client, sent)
+    r = client.post("/api/checkin").json()
+    gold = client.get(r["card_url"]).content
+    cards = config.DATA_DIR / "cards" / "1"
+    assert [p.name.split(".")[-2] for p in cards.iterdir()] == ["gold"]
+    # 有人簽到和吱吱都超過他：變第二名
+    login(client, sent, "b@example.com")
+    conn = db.connect()
+    conn.execute("UPDATE users SET clicks = 99 WHERE uid = 2")
+    for d in ("2026-10-01", "2026-10-02"):
+        conn.execute("INSERT INTO checkins(uid, day, created_at) VALUES (2, ?, 0)", (d,))
+    conn.close()
+    assert client.get(r["card_url"]).content != gold
+    assert [p.name.split(".")[-2] for p in cards.iterdir()] == ["silver"]

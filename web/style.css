@@ -94,7 +94,7 @@ button.link:disabled { color: var(--muted); }
 .avatar { border-radius: 50%; object-fit: cover; background: var(--panel-2); width: 96px; height: 96px; }
 .avatar.large { width: 160px; height: 160px; }
 
-/* UID 與稱號：每個 UID 都有底色。一般使用者淺咖啡、管理員黃（和 server/app/titles.py TIER_COLORS 一致）；
+/* UID 與稱號：每個 UID 都有底色。一般使用者淺咖啡、管理員橘、全服總榜前三名金銀銅（和 server/app/titles.py TIER_COLORS 一致）；
    管理員指定的顏色由 app.js 直接寫在 style 上 */
 .uid-wrap { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .profile .uid-wrap { justify-content: center; }
@@ -108,7 +108,10 @@ button.link:disabled { color: var(--muted); }
   background: #c9a27a;
   color: #2a1400;
 }
-.uid.tier-admin, .title-badge.tier-admin { background: #ffd166; color: #2a1400; }
+.uid.tier-admin, .title-badge.tier-admin { background: #ff8a1f; color: #2a1400; }
+.uid.tier-gold, .title-badge.tier-gold { background: #ffd34d; color: #2a1400; }
+.uid.tier-silver, .title-badge.tier-silver { background: #d4d9e0; color: #2a1400; }
+.uid.tier-bronze, .title-badge.tier-bronze { background: #a85f2a; color: #fff; }
 
 /* 管理員在個人頁設定稱號的表單 */
 .title-form {
@@ -183,6 +186,7 @@ button.link:disabled { color: var(--muted); }
   display: flex; align-items: center; gap: 12px;
   padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
 }
+.lb-gap { text-align: center; color: var(--muted); font-size: 20px; line-height: 1; }
 .lb-row.me { border-color: var(--accent); }
 .lb-rank { flex: 0 0 2em; text-align: center; font-size: 18px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
 .lb-row.top1 .lb-rank { color: #ffd166; }

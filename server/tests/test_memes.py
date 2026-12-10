@@ -43,10 +43,10 @@ def card_png(client, url):
 # ---------- 新增 ----------
 
 def test_add_publishes_right_away(client, adm):
-    r = add(client, adm, source="  x@sthkm3 ")
+    r = add(client, adm, source="  x@sahik ")
     assert r.status_code == 200, r.text
     m = r.json()
-    assert m["name"] == "zhiwu_0.jpg" and m["source"] == "x@sthkm3" and m["hidden"] is False and m["used"] == 0
+    assert m["name"] == "zhiwu_0.jpg" and m["source"] == "x@sahik" and m["hidden"] is False and m["used"] == 0
     assert "zhiwu_0.jpg" in checkin.list_memes()
     assert add(client, adm).json()["name"] == "zhiwu_1.jpg"                    # 取號不重複
     assert add(client, adm, png((0, 0, 0, 0))).json()["name"] == "zhiwu_2.png"  # 透明的存成 PNG
@@ -110,7 +110,7 @@ def test_hidden_meme_keeps_old_cards(client, sent, adm):
 
 
 def test_source_is_cleaned(client, adm):
-    assert put(client, adm, "test.png", source="‮x@​sthkm3\n").json()["source"] == "x@sthkm3"
+    assert put(client, adm, "test.png", source="‮x@​sahik\n").json()["source"] == "x@sahik"
     assert put(client, adm, "test.png", source="a" * 41).json()["detail"] == "source_too_long"
     assert put(client, adm, "test.png", source="").json()["source"] == ""
 
@@ -172,7 +172,7 @@ def test_source_drawn_on_card_and_redrawn_on_change(client, sent, adm):
     client.cookies.clear()
     r = client.post("/api/checkin", headers=tok).json()
     plain = card_png(client, r["card_url"])
-    put(client, adm, "test.png", source="x@sthkm3")
+    put(client, adm, "test.png", source="x@sahik")
     with_source = card_png(client, r["card_url"])                 # 改出處後快取被清掉，重畫
     assert source_area(plain).tobytes() != source_area(with_source).tobytes()
     assert plain.crop((0, 0, 1080, 600)).tobytes() == with_source.crop((0, 0, 1080, 600)).tobytes()   # 其他地方不變
@@ -183,7 +183,7 @@ def test_source_drawn_on_card_and_redrawn_on_change(client, sent, adm):
 def test_guest_card_shows_source(client, adm):
     params = {"code": "AB12", "n": 1}
     plain = client.get("/card/guest.png", params=params).content
-    put(client, adm, "test.png", source="x@sthkm3")
+    put(client, adm, "test.png", source="x@sahik")
     assert client.get("/card/guest.png", params=params).content != plain
 
 

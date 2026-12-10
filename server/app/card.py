@@ -25,7 +25,7 @@ from .db import get_db
 from .deps import client_ip, fail
 from .i18n import norm_lang, t
 from .memes import list_memes, source_of
-from .titles import badge_colors, fmt_uid
+from .titles import badge_colors, fmt_uid, rank_tiers, uid_tier
 
 router = APIRouter()
 
@@ -195,11 +195,11 @@ def draw(lang: str, meme: str | None, name: str, avatar: Image.Image | None, bad
 
 
 def render(user: sqlite3.Row, day: str, meme: str | None, total: int, streak: int, clicks: int,
-           source: str = "") -> Image.Image:
+           source: str = "", tiers: dict[int, str] | None = None) -> Image.Image:
     """登入使用者的小卡。"""
     lang = norm_lang(user["lang"])
     avatar = load_image(config.DATA_DIR / "avatars" / f"{user['uid']}.webp") if user["avatar_ver"] else None
-    badge = {"uid": f"UID {fmt_uid(user['uid'])}", "colors": badge_colors(user), "title": user["title"]}
+    badge = {"uid": f"UID {fmt_uid(user['uid'])}", "colors": badge_colors(user, tiers), "title": user["title"]}
     return draw(lang, meme, user["display_name"], avatar, badge,
                 t(lang, "card.day", n=total), f"{t(lang, 'card.streak', n=streak)}  ·  {day}", clicks, source)
 
@@ -225,11 +225,13 @@ def card_path(conn: sqlite3.Connection, uid: int, day: str) -> Path | None:
         return None
     user = conn.execute("SELECT * FROM users WHERE uid = ?", (uid,)).fetchone()
     folder = card_dir(uid)
-    path = folder / f"{day}.v{CARD_VERSION}.c{user['clicks']}.png"
+    tiers = rank_tiers(conn)
+    tier = uid_tier(uid, tiers) or "default"   # 名次變了 UID 的底色就變，要重畫
+    path = folder / f"{day}.v{CARD_VERSION}.c{user['clicks']}.{tier}.png"
     if path.exists():
         return path
     total, streak = stats(conn, uid, day)
-    img = render(user, day, row["meme"], total, streak, user["clicks"], source_of(row["meme"], conn))
+    img = render(user, day, row["meme"], total, streak, user["clicks"], source_of(row["meme"], conn), tiers)
     folder.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
     with os.fdopen(fd, "wb") as f:

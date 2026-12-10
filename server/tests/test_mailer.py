@@ -32,7 +32,7 @@ def _setup(monkeypatch, port):
     monkeypatch.setattr(config, "SMTP_PORT", port)
     monkeypatch.setattr(config, "SMTP_USER", "me@gmail.com")
     monkeypatch.setattr(config, "SMTP_PASSWORD", "app-password")
-    monkeypatch.setattr(config, "MAIL_FROM", "noreply@zhiwu-project.sthkm3.org")
+    monkeypatch.setattr(config, "MAIL_FROM", "noreply@zhiwu-project.sahik.dev")
 
 
 def test_sends_from_noreply(monkeypatch):
@@ -41,10 +41,10 @@ def test_sends_from_noreply(monkeypatch):
     smtp = FakeSMTP.instances[0]
     assert (smtp.host, smtp.port, smtp.tls) == ("smtp.example.com", 465, False)
     msg = smtp.sent[0]
-    assert msg["From"] == "吱鼯計畫 <noreply@zhiwu-project.sthkm3.org>"
+    assert msg["From"] == "吱鼯計畫 <noreply@zhiwu-project.sahik.dev>"
     assert msg["To"] == "user@example.com"
     assert "123456" in msg["Subject"] and "認証コード" in msg["Subject"]
-    assert msg["Message-ID"].endswith("@zhiwu-project.sthkm3.org>")
+    assert msg["Message-ID"].endswith("@zhiwu-project.sahik.dev>")
 
 
 def test_starttls_on_587(monkeypatch):

@@ -16,7 +16,7 @@ from . import clock, config, images, limits
 from .memes import clean_source, process_meme, store_meme, write_atomic
 from .db import get_db, transaction
 from .deps import admin_user, current_user, fail
-from .titles import badge, fmt_uid
+from .titles import badge, fmt_uid, rank_tiers
 
 router = APIRouter()
 
@@ -126,7 +126,7 @@ def next_pending(admin=Depends(admin_user), conn: sqlite3.Connection = Depends(g
     return {
         "item": {
             **item(row),
-            "uploader": {"uid": row["uid"], "uid_str": fmt_uid(row["uid"]), **badge(row),
+            "uploader": {"uid": row["uid"], "uid_str": fmt_uid(row["uid"]), **badge(row, rank_tiers(conn)),
                          "display_name": row["display_name"]},
         },
         "pending": left,

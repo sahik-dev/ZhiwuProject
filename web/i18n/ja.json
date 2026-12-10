@@ -143,7 +143,7 @@
   "images.saved": "更新しました",
   "images.preview": "プレビュー",
   "source.label": "出典（任意）",
-  "source.placeholder": "例：x@sthkm3",
+  "source.placeholder": "例：x@sahik",
   "err.source_too_long": "出典は 40 文字までです",
   "err.unsupported_format": "JPG・PNG・WEBP のみ対応しています（GIF は不可）",
   "nav.leaderboard": "全体ランキング",

@@ -37,6 +37,7 @@ const state = {
   gallery: [],        // 管理圖片：圖庫清單
   galleryHidden: false, // 管理圖片：現在看的是已下架的
   zhiLastAt: 0,       // 上一次繼續吱吱的時間
+  zhiSentAt: 0,       // 上一次把吱吱送給伺服器的時間
   zhiPlay: 0,         // 第幾次播放；離開再進來時，舊的那次播完不能動到新的
   zhiFlush: null,     // 正在送次數的 Promise（離開時等它送完）
 };
@@ -129,7 +130,7 @@ function textOn(hex) {
   return (r * 299 + g * 587 + b * 114) / 1000 >= 150 ? "#2a1400" : "#ffffff";
 }
 
-// UID 與稱號。管理員指定的顏色（title_color）優先，其次是預設的特殊序號（uid_tier，目前只有管理員）
+// UID 與稱號。管理員指定的顏色（title_color）優先，其次是 uid_tier（管理員、全服總榜前三名）
 function showUid(el, user) {
   const uid = document.createElement("span");
   uid.textContent = `UID ${user.uid_str}`;
@@ -699,7 +700,10 @@ function flushZhi() {
 async function sendZhi() {
   let retried = false;
   while (state.zhiPending > 0) {
-    const sentAt = Date.now();
+    // 和上一次送出（包括重送）隔滿才送，不然網路卡一下之後會一直太早送、被伺服器要求冷靜
+    const gap = ZHI_GAP_MS - (Date.now() - state.zhiSentAt);
+    if (gap > 0) { await sleep(gap); continue; } // 等完重新檢查還有沒有要送的
+    state.zhiSentAt = Date.now();
     try {
       const r = await api("POST", "/api/zhi", { n: 1 });
       // 網路抖動讓兩下太近、伺服器沒算到：重送一次。再失敗或已經積了幾下就放棄（例如兩台裝置同時在吱）
@@ -712,7 +716,6 @@ async function sendZhi() {
       state.zhiTimer = setTimeout(flushZhi, ZHI_GAP_MS * 3); // 網路問題：留著等一下再送
       return;
     }
-    if (state.zhiPending > 0) await sleep(Math.max(0, ZHI_GAP_MS - (Date.now() - sentAt)));
   }
   if (state.zhiMode === "more") showZhiCount(false);
 }
@@ -1111,15 +1114,15 @@ function bindNotices() {
 
 // ---------- 全服總榜 ----------
 
-// 一列：名次、大頭貼、名稱與 UID、數值（unit 是 lb.days / lb.clicks）
+// 一列：名次（0 次沒有名次，顯示 –）、大頭貼、名稱與 UID、數值（unit 是 lb.days / lb.clicks）
 function lbRow(e, unit) {
   const li = document.createElement("li");
   li.className = "lb-row";
-  if (e.rank <= 3) li.classList.add(`top${e.rank}`);
+  if (e.rank && e.rank <= 3) li.classList.add(`top${e.rank}`);
   if (state.me?.uid === e.uid) li.classList.add("me");
   const rank = document.createElement("span");
   rank.className = "lb-rank";
-  rank.textContent = e.rank;
+  rank.textContent = e.rank ?? "–";
   const avatar = document.createElement("img");
   avatar.className = "avatar lb-avatar";
   avatar.alt = "";
@@ -1141,8 +1144,17 @@ function lbRow(e, unit) {
   return li;
 }
 
-function renderLbList(listId, emptyId, items, unit) {
-  $(listId).replaceChildren(...items.map((e) => lbRow(e, unit)));
+// me = 自己不在榜上時自己那一列，接在最後一名的「⋮」下面
+function renderLbList(listId, emptyId, items, me, unit) {
+  const rows = items.map((e) => lbRow(e, unit));
+  if (me && items.length) {
+    const gap = document.createElement("li");
+    gap.className = "lb-gap";
+    gap.textContent = "⋮";
+    gap.setAttribute("aria-hidden", "true");
+    rows.push(gap, lbRow(me, unit));
+  }
+  $(listId).replaceChildren(...rows);
   $(emptyId).hidden = items.length > 0;
 }
 
@@ -1153,8 +1165,8 @@ async function showLeaderboard() {
     const r = await api("GET", "/api/leaderboard");
     $("lb-total-checkins").textContent = fmtNum(r.total_checkins);
     $("lb-total-clicks").textContent = fmtNum(r.total_clicks);
-    renderLbList("lb-days", "lb-days-empty", r.by_days, "lb.days");
-    renderLbList("lb-clicks", "lb-clicks-empty", r.by_clicks, "lb.clicks");
+    renderLbList("lb-days", "lb-days-empty", r.by_days, r.me_days, "lb.days");
+    renderLbList("lb-clicks", "lb-clicks-empty", r.by_clicks, r.me_clicks, "lb.clicks");
   } catch (e) {
     toast(errText(e));
   }

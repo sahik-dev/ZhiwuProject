@@ -1,7 +1,11 @@
 """全服總榜：總簽到次數、總吱吱次數、兩個前 10 名排行榜，不算管理員。"""
 from app import admin, config, db
+from app.titles import rank_tiers
 
 from .conftest import admin_code, admin_verify, login
+
+
+EMPTY = {"total_checkins": 0, "total_clicks": 0, "by_days": [], "by_clicks": [], "me_days": None, "me_clicks": None}
 
 
 def seed(users: dict[int, tuple[int, int]], flagged: set[int] = frozenset()) -> None:
@@ -28,7 +32,7 @@ def ranks(entries):
 
 
 def test_empty(client):
-    assert board(client) == {"total_checkins": 0, "total_clicks": 0, "by_days": [], "by_clicks": []}
+    assert board(client) == EMPTY
 
 
 def test_order_ties_and_totals(client):
@@ -40,7 +44,7 @@ def test_order_ties_and_totals(client):
     assert ranks(b["by_clicks"]) == [(2, 1, 40), (3, 1, 40), (1, 3, 10), (4, 4, 5)]
     e = b["by_days"][0]
     assert e["uid_str"] == "00000002" and e["display_name"] == "鼠2" and e["avatar_url"] is None
-    assert e["title"] == "" and e["title_color"] is None and e["uid_tier"] is None
+    assert e["title"] == "" and e["title_color"] is None and e["uid_tier"] == "gold"
     assert "email" not in e and "flagged" not in e and "flagged_at" not in e
 
 
@@ -91,7 +95,7 @@ def test_flagged_still_listed_until_cleared(client):
 def test_reset_progress_clears_board(client):
     seed({1: (2, 50), 2: (1, 7)})
     admin.main(["reset-progress", "--yes"])
-    assert board(client) == {"total_checkins": 0, "total_clicks": 0, "by_days": [], "by_clicks": []}
+    assert board(client) == EMPTY
 
 
 def test_public_page_and_api(client):
@@ -99,3 +103,74 @@ def test_public_page_and_api(client):
     assert client.get("/api/leaderboard").status_code == 200
     r = client.get("/leaderboard")
     assert r.status_code == 200 and 'id="view-leaderboard"' in r.text
+
+
+def test_tiers_best_of_both_boards_with_ties(client):
+    # 簽到：1 第一、2 和 3 同分第二、4 第四；吱吱：4 第一、2 第二、1 第三、3 第四
+    seed({1: (9, 10), 2: (8, 20), 3: (8, 5), 4: (1, 30), 5: (0, 0), 6: (0, 1)})
+    conn = db.connect()
+    tiers = rank_tiers(conn)
+    conn.close()
+    assert tiers == {1: "gold", 2: "silver", 3: "silver", 4: "gold"}
+    assert client.get("/api/users/3").json()["uid_tier"] == "silver"
+    assert client.get("/api/users/5").json()["uid_tier"] is None
+    assert {e["uid"]: e["uid_tier"] for e in board(client)["by_clicks"]} == {
+        4: "gold", 2: "silver", 1: "gold", 3: "silver", 6: None}
+
+
+def test_tiers_bronze_and_admin_excluded(client):
+    seed({1: (3, 0), 2: (2, 0), 3: (1, 0)})
+    conn = db.connect()
+    conn.execute("UPDATE users SET clicks = 999 WHERE uid = ?", (config.ADMIN_UID,))
+    conn.execute("INSERT INTO checkins(uid, day, created_at) VALUES (?, '2026-10-01', 0)", (config.ADMIN_UID,))
+    assert rank_tiers(conn) == {1: "gold", 2: "silver", 3: "bronze"}
+    conn.close()
+    assert client.get("/api/users/0").json()["uid_tier"] == "admin"
+
+
+def me_on(client, days, clicks):
+    """登入者的 UID 是 1；把他的數字改成這樣，回傳 (me_days, me_clicks) 的 (名次, 數值)。"""
+    conn = db.connect()
+    conn.execute("DELETE FROM checkins WHERE uid = 1")
+    for d in range(days):
+        conn.execute("INSERT INTO checkins(uid, day, created_at) VALUES (1, ?, 0)", (f"2026-10-{d + 1:02d}",))
+    conn.execute("UPDATE users SET clicks = ? WHERE uid = 1", (clicks,))
+    conn.close()
+    b = board(client)
+    return [m and (m["uid"], m["rank"], m["value"]) for m in (b["me_days"], b["me_clicks"])]
+
+
+def test_own_row_when_not_in_top_ten(client, sent):
+    login(client, sent)
+    seed({uid: (uid, uid * 100) for uid in range(2, 14)})   # 12 個人：簽到 2～13 天、吱吱 200～1300
+    assert me_on(client, 1, 100) == [(1, 13, 1), (1, 13, 100)]
+    assert me_on(client, 0, 0) == [(1, None, 0), (1, None, 0)]      # 0 次沒有名次
+    assert me_on(client, 20, 100) == [None, (1, 13, 100)]           # 兩個榜分開算
+    assert me_on(client, 20, 9999) == [None, None]
+    me_on(client, 0, 0)
+    client.cookies.clear()
+    b = board(client)
+    assert b["me_days"] is None and b["me_clicks"] is None          # 沒登入
+    assert len(b["by_days"]) == 10
+
+
+def test_own_row_tied_with_tenth(client, sent):
+    """和第 10 名同分、但 UID 比較大擠不進去：名次一樣。"""
+    login(client, sent)
+    seed({uid: (1, 50) for uid in range(2, 13)})
+    conn = db.connect()
+    conn.execute("UPDATE meta SET value = 100 WHERE key = 'next_uid'")
+    conn.close()
+    assert login(client, sent, "late@example.com")["user"]["uid"] == 100
+    conn = db.connect()
+    conn.execute("UPDATE users SET clicks = 50 WHERE uid = 100")
+    conn.close()
+    m = board(client)["me_clicks"]
+    assert m["rank"] == 1 and m["value"] == 50 and "email" not in m
+
+
+def test_own_row_not_for_admin(client, fake_clock):
+    assert admin_verify(client, admin_code(fake_clock)).status_code == 200
+    seed({uid: (1, 5) for uid in range(1, 13)})
+    b = board(client)
+    assert b["me_days"] is None and b["me_clicks"] is None

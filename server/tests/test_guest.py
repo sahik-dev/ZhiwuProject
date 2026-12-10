@@ -136,7 +136,7 @@ def test_uid_search_and_related_links(client):
     assert start < html.index('id="menu-toggle"')   # 在 ☰ 左邊
     form = html[start:html.index("</form>", start)]
     assert "<button" not in form   # 只有輸入框，按 Enter 送出
-    links = ["https://gitea.sahik.dev/sthkm3/ZhiwuProject", "https://github.com/sahik-dev/ZhiwuProject",
+    links = ["https://gitea.sahik.dev/sahik/ZhiwuProject", "https://github.com/sahik-dev/ZhiwuProject",
              "https://about.sahik.dev", "https://sahik.dev"]
     pos = [html.index(f'href="{u}"') for u in links]
     assert pos == sorted(pos)   # 照這個順序

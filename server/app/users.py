@@ -16,7 +16,7 @@ from .checkin import stats
 from .db import get_db, transaction
 from .deps import admin_user, current_user, fail, optional_user
 from .i18n import norm_lang
-from .titles import DEFAULT_TITLE_COLOR, badge, fmt_uid, valid_color
+from .titles import DEFAULT_TITLE_COLOR, badge, fmt_uid, rank_tiers, valid_color
 
 router = APIRouter()
 
@@ -73,7 +73,7 @@ def profile(conn: sqlite3.Connection, user: sqlite3.Row, lang: str, private: boo
         "uid": user["uid"],
         "uid_str": fmt_uid(user["uid"]),
         "display_name": user["display_name"],
-        **badge(user),
+        **badge(user, rank_tiers(conn)),
         "bio_md": user["bio_md"],
         "bio_html": render_md(user["bio_md"]),
         "avatar_url": avatar_url(user),
