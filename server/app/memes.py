@@ -159,6 +159,7 @@ def _item(name: str, row: sqlite3.Row | None, used: int) -> dict:
         "source": row["source"] if row else "",
         "hidden": bool(row and row["hidden_at"]),
         "used": used,
+        "image_url": f"/api/admin/memes/{name}/image?v={mtime}",
         "thumb_url": f"/api/admin/memes/{name}/thumb?v={mtime}",
     }
 
@@ -245,6 +246,18 @@ def thumb(name: str, admin=Depends(admin_user)):
     return _thumb(_check_name(name))
 
 
+def _image(name: str, download: bool = False) -> FileResponse:
+    path = config.MEME_DIR / name
+    return FileResponse(path, media_type=MEDIA_TYPES.get(path.suffix.lower().lstrip("."), "application/octet-stream"),
+                        filename=name if download else None, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.get("/api/admin/memes/{name}/image")
+def image(name: str, admin=Depends(admin_user)):
+    """管理員預覽的大圖，下架的也看得到。"""
+    return _image(_check_name(name))
+
+
 # ---------- 圖庫頁：登入的人都看得到上架中的圖 ----------
 
 def _check_shown(name: str) -> str:
@@ -271,9 +284,7 @@ def gallery(user=Depends(current_user), conn: sqlite3.Connection = Depends(get_d
 
 @router.get("/api/gallery/{name}")
 def gallery_image(name: str, download: bool = False, user=Depends(current_user)):
-    path = config.MEME_DIR / _check_shown(name)
-    return FileResponse(path, media_type=MEDIA_TYPES.get(path.suffix.lower().lstrip("."), "application/octet-stream"),
-                        filename=name if download else None, headers={"Cache-Control": "private, max-age=3600"})
+    return _image(_check_shown(name), download)
 
 
 @router.get("/api/gallery/{name}/thumb")

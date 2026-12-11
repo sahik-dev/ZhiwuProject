@@ -1,4 +1,4 @@
-"""系統資訊（管理員的通知匣上方）和吱吱的 log。
+"""系統資訊（管理員的「系統」頁上方）和吱吱的 log。
 
 - 數字都是這次開機以來的累計，放記憶體；每 SYS_SAMPLE 秒記一次，和大約 1 分鐘前的相減就是每秒的量
 - /api/zhi 太多了，不一筆一筆印 log（SkipZhi），改成每 ZHI_LOG 秒印一行總數
@@ -6,7 +6,6 @@
 import asyncio
 import logging
 import os
-import shutil
 import sqlite3
 import threading
 import time
@@ -16,7 +15,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends
 
 from . import __version__, clicks, config, mailquota
-from .db import db_path, get_db
+from .db import get_db
 from .deps import admin_user
 
 router = APIRouter()
@@ -110,18 +109,21 @@ def _net() -> tuple[int | None, int | None]:
 
 
 def memory() -> tuple[int | None, int | None]:
-    """(程式佔用, 上限)。不含檔案快取；沒設上限是 None。"""
+    """(程式佔用, 上限)。不含檔案快取；沒設上限就是主機的總記憶體。"""
     used = _field(_CGROUP / "memory.stat", "anon")
     if used is None and (kb := _field(_PROC / "self/status", "RssAnon")) is not None:
         used = kb * 1024
     limit = _read(_CGROUP / "memory.max").strip()
-    return used, int(limit) if limit.isdigit() else None
+    if limit.isdigit():
+        return used, int(limit)
+    kb = _field(_PROC / "meminfo", "MemTotal")
+    return used, None if kb is None else kb * 1024
 
 
 def cpu_limit() -> float | None:
-    """最多能用幾顆核心。"""
+    """最多能用幾顆核心；沒設上限就是主機的核心數。"""
     parts = _read(_CGROUP / "cpu.max").split()
-    return int(parts[0]) / int(parts[1]) if len(parts) == 2 and parts[0].isdigit() else None
+    return int(parts[0]) / int(parts[1]) if len(parts) == 2 and parts[0].isdigit() else os.cpu_count()
 
 
 def counters() -> dict:
@@ -141,39 +143,71 @@ def rates(old: dict, new: dict) -> dict:
             for k in new if k != "at"}
 
 
-def _free(path: Path) -> int | None:
-    try:
-        return shutil.disk_usage(path).free
-    except OSError:
-        return None
+# ---------- 硬碟占用：背景算，SYS_DISK 秒內用上次的結果 ----------
+
+_disk: dict[str, int] = {}
+_disk_at: float | None = None    # 上次開始算的時間
+_disk_busy = False
 
 
-def _size(path: Path) -> int:
+def _folders() -> dict[str, Path]:
+    out = {"/data": config.DATA_DIR, "/memes": config.MEME_DIR}
+    if config.card_dir() == config.CARD_MOUNT:   # 沒另外掛的話，小卡就在 /data 裡
+        out["/card"] = config.CARD_MOUNT
+    return out
+
+
+def _usage(folder: Path) -> int:
+    """實際佔了硬碟多少（和 TrueNAS 顯示的一致）；Windows 沒有 st_blocks 就用檔案大小。"""
+    total = 0
+    for root, _, files in os.walk(folder):
+        for name in files:
+            try:
+                st = os.lstat(os.path.join(root, name))
+            except OSError:   # 剛好被刪掉
+                continue
+            total += st.st_blocks * 512 if hasattr(st, "st_blocks") else st.st_size
+    return total
+
+
+def _measure(folders: dict[str, Path]) -> None:
+    global _disk_busy
     try:
-        return path.stat().st_size
-    except OSError:
-        return 0
+        for label, path in folders.items():
+            _disk[label] = _usage(path)
+    finally:
+        _disk_busy = False
+
+
+def disk() -> list[dict]:
+    """各資料夾的大小；還沒算好的是 None。"""
+    global _disk_at, _disk_busy
+    folders = _folders()
+    with _lock:
+        start = not _disk_busy and (_disk_at is None or _now() - _disk_at >= config.SYS_DISK)
+        if start:
+            _disk_busy, _disk_at = True, _now()
+    if start:
+        threading.Thread(target=_measure, args=(folders,), daemon=True).start()
+    return [{"path": label, "size": _disk.get(label)} for label in folders]
 
 
 @router.get("/api/admin/system")
 def system(admin=Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
     now = counters()
     used, limit = memory()
-    cards = config.card_dir()
-    db = db_path()
     return {
         "version": __version__,
         "uptime": int(time.monotonic() - _started),
         "rate": rates(_samples[0] if _samples else now, now),
         "total": {k: now[k] for k in ("read", "write", "rx", "tx")},
         "zhi_users": active(10),
+        "players": conn.execute("SELECT COUNT(*) FROM users WHERE uid != ?", (config.ADMIN_UID,)).fetchone()[0],
         "zhi_unsaved": clicks.unsaved(),
         "cpu_limit": cpu_limit(),
         "memory": used,
         "memory_limit": limit,
-        "free_data": _free(config.DATA_DIR),
-        "free_card": _free(cards) if cards == config.CARD_MOUNT else None,   # 小卡另外放的話
-        "db_size": _size(db) + _size(db.with_name(db.name + "-wal")),
+        "disk": disk(),
         "mail": mailquota.status(conn),
     }
 

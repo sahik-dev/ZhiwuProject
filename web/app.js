@@ -33,7 +33,8 @@ const state = {
   zhiAuto: false,     // 全自動吱吱開著：播完自動接下一次
   zhiAutoTimer: null,
   zhiCoolUntil: 0,    // 冷靜到什麼時候
-  noticeCount: 0,     // 通知匣已經載入幾則
+  noticePage: 1,      // 通知匣：現在第幾頁、共幾頁
+  noticePages: 1,
   sysTimer: null,     // 系統資訊的自動更新
   gallery: [],        // 管理圖片：圖庫清單
   uploadFile: null,   // 圖庫：選好、還沒按確認的投稿
@@ -1172,9 +1173,14 @@ function galleryItem(m) {
   preview.type = "button";
   preview.textContent = t("images.preview");
   preview.addEventListener("click", () => {
-    $("meme-preview-img").src = m.thumb_url;
-    $("meme-preview-img").alt = m.name;
-    $("meme-preview").showModal();
+    const now = state.gallery.find((x) => x.name === m.name) ?? m; // 出處可能剛改過
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = toggle.textContent;
+    btn.addEventListener("click", async () => {
+      if (await updateMeme(m.name, { hidden: !m.hidden }, btn)) $("pic-dialog").close();
+    });
+    openPic(now.image_url, "", now.source, btn);
   });
   field.append(source, used);
   box.append(img, field, toggle, preview);
@@ -1188,8 +1194,10 @@ async function updateMeme(name, body, el) {
     state.gallery = state.gallery.map((x) => (x.name === name ? m : x));
     toast(t("images.saved"));
     if ("hidden" in body) renderGallery();
+    return true;
   } catch (e) {
     toast(errText(e));
+    return false;
   } finally {
     el.disabled = false;
   }
@@ -1254,11 +1262,9 @@ function bindReview() {
   for (const [id, hidden] of [["gallery-shown", false], ["gallery-hidden", true]]) {
     $(id).addEventListener("click", () => { state.galleryHidden = hidden; renderGallery(); });
   }
-  // 預覽：點哪裡都關（圖片或背景），Esc 是 dialog 內建的
-  $("meme-preview").addEventListener("click", () => $("meme-preview").close());
 }
 
-// ---------- 管理員通知匣 ----------
+// ---------- 管理員的「系統」頁：通知匣 ----------
 
 // 收起來是一行：標題 ×次數 帳號 時間；點開才看 detail 和完整時間
 function noticeItem(n) {
@@ -1310,7 +1316,7 @@ function noticeItem(n) {
   return li;
 }
 
-// ---------- 系統資訊（通知匣上方） ----------
+// ---------- 管理員的「系統」頁：資訊 ----------
 
 function fmtBytes(n) {
   if (n == null) return "—";
@@ -1320,6 +1326,12 @@ function fmtBytes(n) {
   return `${i && n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
 }
 
+/** 用掉的 / 上限，一律用 MB。 */
+function fmtMB(n) { return n == null ? "—" : `${Math.round(n / 1048576)} MB`; }
+
+/** 幾顆核心 → %（一顆 = 100%）。 */
+function fmtCores(n) { return n == null ? "—" : `${Math.round(n * 100)}%`; }
+
 function fmtRate(n) { return n == null ? "—" : n.toFixed(n < 100 ? 1 : 0); }
 
 function fmtUptime(secs) {
@@ -1327,7 +1339,7 @@ function fmtUptime(secs) {
   return d ? t("sys.days", { d, h }) : t("sys.hours", { h, m });
 }
 
-// 一列 = [名稱, 目前的值…]；放在 { note } 裡的是總數、上限這類次要的，用淡色小字
+// 一列 = [名稱, 目前的值…]；放在 { note } 裡的是總數這類次要的，用淡色小字
 function renderSystem(s) {
   const r = s.rate;
   const mail = [t("sys.mail_v", { used: fmtNum(s.mail.used), limit: fmtNum(s.mail.limit) }), { note: s.mail.account }];
@@ -1335,21 +1347,17 @@ function renderSystem(s) {
     mail.push(t("sys.mail_full", { time: new Date(s.mail.resume_at * 1000).toLocaleString(HTML_LANG[state.lang],
       { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) }));
   }
-  const limit = (n, text) => (n == null ? [] : [{ note: t("sys.limit", { n: text }) }]);
-  const free = s.free_card == null ? [fmtBytes(s.free_data)]
-    : [t("sys.free_data", { n: fmtBytes(s.free_data) }), t("sys.free_card", { n: fmtBytes(s.free_card) })];
   const rows = [
-    ["sys.zhi", t("sys.zhi_rate", { n: fmtRate(r.zhi) }), t("sys.zhi_users", { n: fmtNum(s.zhi_users) }),
-      { note: t("sys.zhi_unsaved", { n: fmtNum(s.zhi_unsaved) }) }],
+    ["sys.zhi", t("sys.zhi_rate", { n: fmtRate(r.zhi) }), { note: t("sys.zhi_unsaved", { n: fmtNum(s.zhi_unsaved) }) }],
+    ["sys.active", `${fmtNum(s.zhi_users)} / ${fmtNum(s.players)}`],
     ["sys.req", t("sys.req_rate", { n: fmtRate(r.requests) })],
-    ["sys.cpu", t("sys.cores", { n: r.cpu == null ? "—" : r.cpu.toFixed(2) }),
-      ...limit(s.cpu_limit, t("sys.cores", { n: s.cpu_limit }))],
-    ["sys.mem", fmtBytes(s.memory), ...limit(s.memory_limit, fmtBytes(s.memory_limit))],
+    ["sys.cpu", `${fmtCores(r.cpu)} / ${fmtCores(s.cpu_limit)}`],
+    ["sys.mem", `${fmtMB(s.memory)} / ${fmtMB(s.memory_limit)}`],
+    ["sys.space", ...s.disk.map((d) => `${d.path}: ${fmtBytes(d.size)}`)],
     ["sys.disk", t("sys.disk_rate", { r: fmtBytes(r.read), w: fmtBytes(r.write) }),
       { note: t("sys.disk_total", { r: fmtBytes(s.total.read), w: fmtBytes(s.total.write) }) }],
     ["sys.net", t("sys.net_rate", { r: fmtBytes(r.rx), w: fmtBytes(r.tx) }),
       { note: t("sys.net_total", { r: fmtBytes(s.total.rx), w: fmtBytes(s.total.tx) }) }],
-    ["sys.free", ...free, { note: t("sys.db", { n: fmtBytes(s.db_size) }) }],
     ["sys.mail", ...mail],
   ];
   $("sys-rows").replaceChildren(...rows.flatMap(([key, ...values]) => {
@@ -1373,16 +1381,15 @@ async function loadSystem() {
   try { renderSystem(await api("GET", "/api/admin/system")); } catch { /* 下次再試 */ }
 }
 
-async function loadNotices(reset) {
+async function loadNotices(page) {
+  $("notices-prev").disabled = $("notices-next").disabled = true;
   try {
-    if (reset) state.noticeCount = 0;
-    const r = await api("GET", `/api/admin/notices?offset=${state.noticeCount}`);
-    if (reset) $("notices-list").replaceChildren();
-    $("notices-list").append(...r.items.map(noticeItem));
-    state.noticeCount += r.items.length;
-    $("notices-empty").hidden = state.noticeCount > 0;
-    $("notices-more").hidden = !r.items.length || state.noticeCount >= r.total;
-    if (reset && r.items.length) { // 打開就算看過了
+    const r = await api("GET", `/api/admin/notices?page=${page}`);
+    state.noticePage = r.page;
+    state.noticePages = r.pages;
+    $("notices-list").replaceChildren(...r.items.map(noticeItem));
+    $("notices-empty").hidden = r.total > 0;
+    if (r.page === 1 && r.items.length) { // 打開就算看過了
       state.me.unread_notices = (await api("POST", "/api/admin/notices/read", { upto: r.upto })).unread;
       renderSidebar();
     }
@@ -1390,19 +1397,33 @@ async function loadNotices(reset) {
     if (e.status === 401 || e.status === 403) { location.replace("/"); return; }
     toast(errText(e));
   }
+  renderPager();
+}
+
+function renderPager() {
+  $("notices-pager").hidden = state.noticePages <= 1;
+  $("notices-page").textContent = `${state.noticePage} / ${state.noticePages}`;
+  $("notices-prev").disabled = state.noticePage <= 1;
+  $("notices-next").disabled = state.noticePage >= state.noticePages;
+}
+
+async function turnNotices(step) {
+  await loadNotices(state.noticePage + step);
+  $("notices-heading").scrollIntoView();
 }
 
 async function showNotices() {
   showView("view-notices");
-  document.title = `${t("notices.heading")} · ${SITE_TITLE}`;
+  document.title = `${t("system.heading")} · ${SITE_TITLE}`;
   if (!state.me?.is_admin) { location.replace("/"); return; }
   clearInterval(state.sysTimer);
   state.sysTimer = setInterval(loadSystem, 5000);
-  await Promise.all([loadSystem(), loadNotices(true)]);
+  await Promise.all([loadSystem(), loadNotices(1)]);
 }
 
 function bindNotices() {
-  $("notices-more").addEventListener("click", () => withBusy($("notices-more"), () => loadNotices(false)));
+  $("notices-prev").addEventListener("click", () => turnNotices(-1));
+  $("notices-next").addEventListener("click", () => turnNotices(1));
   $("flag-clear").addEventListener("click", () => withBusy($("flag-clear"), async () => {
     try {
       const uid = $("flag-box").dataset.uid;

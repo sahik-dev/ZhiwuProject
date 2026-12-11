@@ -15,7 +15,7 @@ from .titles import fmt_uid
 
 router = APIRouter()
 
-PAGE_SIZE = 50
+PAGE_SIZE = 20
 
 
 def add(kind: str, uid: int | None = None, detail: str = "", merge: bool = True) -> None:
@@ -51,12 +51,14 @@ def iso(ts: int) -> str:
 
 
 @router.get("/api/admin/notices")
-def list_notices(offset: int = Query(0, ge=0), admin=Depends(admin_user),
+def list_notices(page: int = Query(1, ge=1), admin=Depends(admin_user),
                  conn: sqlite3.Connection = Depends(get_db)):
+    total = conn.execute("SELECT COUNT(*) FROM notices").fetchone()[0]
+    pages = max(1, -(-total // PAGE_SIZE))
+    page = min(page, pages)
     rows = conn.execute(
         "SELECT n.*, u.display_name FROM notices n LEFT JOIN users u ON u.uid = n.uid "
-        "ORDER BY n.updated_at DESC, n.id DESC LIMIT ? OFFSET ?", (PAGE_SIZE, offset)).fetchall()
-    total = conn.execute("SELECT COUNT(*) FROM notices").fetchone()[0]
+        "ORDER BY n.updated_at DESC, n.id DESC LIMIT ? OFFSET ?", (PAGE_SIZE, (page - 1) * PAGE_SIZE)).fetchall()
     return {
         "items": [{
             "id": r["id"], "kind": r["kind"], "detail": r["detail"], "count": r["count"],
@@ -65,6 +67,8 @@ def list_notices(offset: int = Query(0, ge=0), admin=Depends(admin_user),
             "unread": r["read_at"] is None,
         } for r in rows],
         "total": total,
+        "page": page,
+        "pages": pages,
         "upto": max((r["updated_at"] for r in rows), default=0),
     }
 

@@ -208,18 +208,22 @@
       </div>
       <p class="hint" id="gallery-empty" data-i18n="images.empty" hidden></p>
       <div class="meme-list" id="gallery"></div>
-      <dialog id="meme-preview"><img id="meme-preview-img" alt=""></dialog>
     </section>
 
     <section id="view-notices" hidden>
-      <h1 data-i18n="notices.heading"></h1>
+      <h1 data-i18n="system.heading"></h1>
       <section class="sys" id="sys" hidden>
         <div class="sys-head"><h2 data-i18n="sys.heading"></h2><span class="hint" id="sys-up"></span></div>
         <dl id="sys-rows"></dl>
       </section>
+      <h2 id="notices-heading" data-i18n="notices.heading"></h2>
       <p class="hint" id="notices-empty" data-i18n="notices.empty" hidden></p>
       <ul class="notice-list" id="notices-list"></ul>
-      <button type="button" id="notices-more" data-i18n="notices.more" hidden></button>
+      <div class="pager" id="notices-pager" hidden>
+        <button type="button" id="notices-prev" data-i18n="page.prev"></button>
+        <span id="notices-page"></span>
+        <button type="button" id="notices-next" data-i18n="page.next"></button>
+      </div>
     </section>
 
     <section id="view-leaderboard" hidden>

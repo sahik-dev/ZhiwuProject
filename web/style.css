@@ -163,6 +163,8 @@ button.link:disabled { color: var(--muted); }
 .sys dt { color: var(--muted); }
 .sys dd { margin: 0; display: flex; flex-wrap: wrap; gap: 0 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .sys dd .hint { align-self: center; }
+.pager { display: flex; align-items: center; justify-content: center; gap: 16px; font-variant-numeric: tabular-nums; }
+.pager[hidden] { display: none; }
 .notice-list { list-style: none; margin: 16px 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; }
 .notice-list li { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
 .notice-list li.unread { border-color: var(--accent); }
@@ -435,8 +437,6 @@ button.danger { background: #a33; border-color: #a33; color: #fff; }
 .meme-source input { width: 100%; padding: 6px 8px; font-size: 14px; }
 .meme-source .hint { font-size: 12px; }
 .meme-row button { flex: none; padding: 6px 12px; font-size: 14px; }
-#meme-preview { width: auto; padding: 8px; cursor: zoom-out; }
-#meme-preview img { display: block; max-width: min(480px, calc(100vw - 64px)); max-height: 80vh; object-fit: contain; border-radius: 8px; }
 .review-img { max-width: 100%; max-height: 60vh; border-radius: 12px; background: var(--panel); box-shadow: 0 12px 40px #0008; }
 .review-meta { margin: 0; line-height: 1.9; }
 #review-name { font-weight: 700; text-decoration: none; }

@@ -139,7 +139,23 @@ def test_notices_merge_read_and_keep(client, sent, fake_clock, monkeypatch):
     notices.add("error", None, "c")
     r = client.get("/api/admin/notices").json()
     assert r["total"] == 2 and r["items"][0]["detail"] == "c"
-    assert client.get("/api/admin/notices?offset=1").json()["items"][0]["detail"] == "a"
+
+
+def test_notices_pages(client, sent, fake_clock, monkeypatch):
+    as_admin(client, fake_clock)
+    for i in range(45):
+        notices.add("error", None, f"{i:02}")
+    pages = [client.get("/api/admin/notices", params={"page": n}).json() for n in (1, 2, 3)]
+    assert [(len(r["items"]), r["page"], r["pages"], r["total"]) for r in pages] == [(20, 1, 3, 45), (20, 2, 3, 45), (5, 3, 3, 45)]
+    assert [n["detail"] for r in pages for n in r["items"]] == [f"{i:02}" for i in reversed(range(45))]
+    assert client.get("/api/admin/notices").json() == pages[0]
+    assert client.get("/api/admin/notices?page=99999999999999999999").json() == pages[2]   # 超過就是最後一頁
+    assert client.get("/api/admin/notices?page=0").status_code == 422
+    client.post("/api/admin/notices/read", json={"upto": pages[0]["upto"]})
+    assert not any(n["unread"] for n in client.get("/api/admin/notices?page=3").json()["items"])
+    monkeypatch.setattr(config, "NOTICE_KEEP", 20)
+    notices.add("error", None, "x")
+    assert client.get("/api/admin/notices").json()["pages"] == 1
 
 
 def test_notice_failure_is_swallowed(monkeypatch):

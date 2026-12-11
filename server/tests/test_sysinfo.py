@@ -1,5 +1,7 @@
-"""1.4.1：系統資訊、吱吱的 log 改成每分鐘一行。"""
+"""1.4.1：系統資訊、吱吱的 log 改成每分鐘一行。1.4.2：活躍人數、硬碟占用。"""
 import logging
+import os
+import time
 
 import pytest
 
@@ -21,6 +23,13 @@ def now(monkeypatch):
     return t
 
 
+@pytest.fixture(autouse=True)
+def no_disk(monkeypatch):
+    monkeypatch.setattr(sysinfo, "_disk", {})
+    monkeypatch.setattr(sysinfo, "_disk_at", None)
+    monkeypatch.setattr(sysinfo, "_disk_busy", False)
+
+
 def test_admin_only(client, sent, fake_clock):
     assert client.get("/api/admin/system").status_code == 401
     login(client, sent)
@@ -28,8 +37,9 @@ def test_admin_only(client, sent, fake_clock):
     client.cookies.clear()
     assert admin_verify(client, admin_code(fake_clock)).status_code == 200
     r = client.get("/api/admin/system").json()
-    assert r["version"] and r["uptime"] >= 0 and r["db_size"] > 0 and r["free_data"] > 0
-    assert r["free_card"] is None and r["mail"]["limit"] == config.MAIL_DAY_LIMIT
+    assert r["version"] and r["uptime"] >= 0 and r["mail"]["limit"] == config.MAIL_DAY_LIMIT
+    assert r["players"] == 1                           # 管理員不算
+    assert [d["path"] for d in r["disk"]] == ["/data", "/memes"]
     assert "mail" not in client.get("/api/admin/notices").json()
 
 
@@ -54,7 +64,8 @@ def test_unreadable_is_none(client, sent, fake_clock, monkeypatch, tmp_path):
     sysinfo._samples.clear()
     admin_verify(client, admin_code(fake_clock))
     r = client.get("/api/admin/system").json()
-    assert [r["memory"], r["memory_limit"], r["cpu_limit"], r["total"]["rx"], r["total"]["write"]] == [None] * 5
+    assert [r["memory"], r["memory_limit"], r["total"]["rx"], r["total"]["write"]] == [None] * 4
+    assert r["cpu_limit"] == os.cpu_count()
 
 
 def test_reads_linux_files(monkeypatch, tmp_path):
@@ -75,7 +86,49 @@ def test_reads_linux_files(monkeypatch, tmp_path):
     assert (c["read"], c["write"], c["rx"], c["tx"]) == (11218944, 234010828, 418, 766)
     (cg / "memory.max").write_text("2147483648\n")
     (cg / "cpu.max").write_text("max 100000\n")
-    assert sysinfo.memory()[1] == 2147483648 and sysinfo.cpu_limit() is None
+    assert sysinfo.memory()[1] == 2147483648 and sysinfo.cpu_limit() == os.cpu_count()
+    (cg / "memory.max").write_text("max\n")            # 沒設上限：主機的總記憶體
+    (proc / "meminfo").write_text("MemTotal:       32000 kB\nMemFree: 5 kB\n")
+    assert sysinfo.memory()[1] == 32000 * 1024
+
+
+def sizes():
+    for _ in range(100):
+        out = {d["path"]: d["size"] for d in sysinfo.disk()}
+        if not sysinfo._disk_busy and None not in out.values():
+            return out
+        time.sleep(0.02)
+    raise AssertionError("硬碟占用一直沒算完")
+
+
+def test_disk_usage(monkeypatch, tmp_path, now):
+    data, memes, hdd = (tmp_path / n for n in ("data", "memes", "hdd"))
+    for d in (data / "cards/1", memes, hdd / "1"):
+        d.mkdir(parents=True)
+    monkeypatch.setattr(config, "DATA_DIR", data)
+    monkeypatch.setattr(config, "MEME_DIR", memes)
+    monkeypatch.setattr(config, "CARD_MOUNT", hdd)
+    (data / "a").write_bytes(b"x" * 8192)
+    (data / "cards/1/b").write_bytes(b"x" * 8192)
+    first = sizes()
+    assert list(first) == ["/data", "/memes"]          # 沒掛 /card
+    assert first["/data"] == 2 * sysinfo._usage(data / "cards") > 0 and first["/memes"] == 0
+
+    (memes / "c").write_bytes(b"x" * 8192)
+    now[0] += config.SYS_DISK - 1
+    assert sizes() == first                            # 10 分鐘內不重算
+    now[0] += 1
+    sysinfo.disk()
+    assert sizes()["/memes"] == first["/data"] / 2
+
+    monkeypatch.setattr(os.path, "ismount", lambda p: str(p) == str(hdd))
+    (hdd / "1/d").write_bytes(b"x" * 8192)
+    now[0] += config.SYS_DISK
+    assert list(sizes()) == ["/data", "/memes", "/card"] and sizes()["/card"] > 0
+
+
+def test_missing_folder_is_zero(tmp_path):
+    assert sysinfo._usage(tmp_path / "nope") == 0
 
 
 def access(path, status):

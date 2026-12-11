@@ -70,6 +70,7 @@ def test_admin_only(client, sent):
     client.cookies.clear()
     for method, path, kw in (("get", "/api/admin/memes", {}), ("put", "/api/admin/memes/test.png", {"json": {}}),
                              ("get", "/api/admin/memes/test.png/thumb", {}),
+                             ("get", "/api/admin/memes/test.png/image", {}),
                              ("post", "/api/admin/memes", {"files": {"file": ("a.png", _img(), "image/png")}})):
         assert getattr(client, method)(path, headers=tok, **kw).status_code == 403
         assert getattr(client, method)(path, **kw).status_code == 401
@@ -119,17 +120,22 @@ def test_source_is_cleaned(client, adm):
 def test_bad_names(client, adm, name):
     assert client.put(f"/api/admin/memes/{name}", headers=adm, json={"hidden": True}).status_code == 404
     assert client.get(f"/api/admin/memes/{name}/thumb", headers=adm).status_code == 404
+    assert client.get(f"/api/admin/memes/{name}/image", headers=adm).status_code == 404
 
 
 def test_thumb(client, adm):
     Image.new("RGBA", (2000, 1000), (0, 0, 0, 0)).save(config.MEME_DIR / "big.png")
-    url = next(m["thumb_url"] for m in client.get("/api/admin/memes", headers=adm).json()["items"] if m["name"] == "big.png")
+    it = next(m for m in client.get("/api/admin/memes", headers=adm).json()["items"] if m["name"] == "big.png")
+    url = it["thumb_url"]
     r = client.get(url, headers=adm)
     assert r.status_code == 200 and r.headers["content-type"] == "image/webp"
     im = Image.open(io.BytesIO(r.content))
     assert im.size == (320, 160) and im.mode == "RGBA"                       # 縮圖保留透明
     put(client, adm, "big.png", hidden=True)
     assert client.get(url, headers=adm).status_code == 200                   # 下架的也看得到縮圖
+    r = client.get(it["image_url"], headers=adm)                             # 和原圖
+    assert r.status_code == 200 and r.content == (config.MEME_DIR / "big.png").read_bytes()
+    assert client.get("/api/gallery/big.png", headers=adm).status_code == 404
 
 
 # ---------- 投稿的出處 ----------
