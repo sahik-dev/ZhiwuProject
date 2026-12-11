@@ -13,16 +13,18 @@ clone 之後要改哪些地方、怎麼在自己的電腦跑起來、怎麼部�
 | 信件、小卡、分享文字 | `server/app/i18n/*.json` |
 | 吱吱影片 | 換掉 `media-src/zhizhi.mp4`，執行 `tools/make_media.py` |
 | 圖標 | 換掉 `icon/zhiwu.jpg`，執行 `tools/make_icons.py`（也會產生圖庫是空的時候用的預設圖） |
+| 左上角會動的圖標 | 換掉 `icon/` 裡的影片，執行 `tools/make_logo_gif.py <影片路徑>` |
+| 網址預覽圖 | 換掉 `web/og.jpg`（1200×630）。`tools/make_og.py` 是照目前的素材寫的，換素材要一起改 |
 | 圖庫 | 用管理員登入後的「管理圖片」新增、改出處、下架；也可以直接把圖放進 `image/`（jpg / png / webp / gif），不用重啟 |
 | 網頁顏色 | `web/style.css` 最上面的 `:root` |
-| 小卡版面與顏色 | `server/app/card.py`；改完把 `CARD_VERSION` 加 1，舊的小卡才會重畫 |
+| 小卡版面與顏色 | `server/app/card.py`；改完把 `CARD_VERSION` 加 1，今天的小卡才會重畫（過去的不會） |
 | UID 底色 | `server/app/titles.py` 和 `web/style.css` 的 `.uid`，兩邊要一樣 |
 | 頁尾連結 | `web/index.html` 的 `.site-footer`、`server/app/share.py` |
 | 換日時間、各種上限 | `server/app/config.py` |
 | 版本號 | `server/app/__init__.py` |
 | 容器名稱、port | `docker-compose.yml` |
 
-兩個 `tools/` 的程式要先裝 Pillow 和 imageio-ffmpeg：
+`tools/` 的程式要先裝 Pillow 和 imageio-ffmpeg：
 
 ```
 pip install pillow imageio-ffmpeg
@@ -68,6 +70,8 @@ python -m venv .venv
 | `TUNNEL_NETWORK` | cloudflared 所在的 Docker 網路 |
 | `SMTP_HOST`、`SMTP_PORT`、`SMTP_USER`、`SMTP_PASSWORD` | 寄驗證碼的信箱服務。465 用 SSL，其他用 STARTTLS |
 | `MAIL_FROM` | 寄件人，網域要在寄信服務驗證過 |
+| `MAIL_DAY_LIMIT` | 每個寄信帳號 24 小時最多寄幾封（預設 300），不要超過寄信服務的上限 |
+| `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET` | 寄驗證碼前的真人驗證，在 Cloudflare 後台的 Turnstile 建立。兩個都留空就停用 |
 | `ADMIN_LOGIN`、`ADMIN_TOTP` | 管理員登入用的名稱與 base32 密鑰，兩個都留空就停用。名稱要是信箱格式（不會寄信），前綴用猜不到的字，不要用任何使用者的信箱。登入時在信箱欄輸入它，驗證碼用 Aegis 等 TOTP App 看 |
 
 產生一組 `ADMIN_TOTP`：
@@ -84,7 +88,15 @@ python -c "import base64, secrets; print(base64.b32encode(secrets.token_bytes(20
 
 不要直接把容器的 port 開到外網：限流會信任 `CF-Connecting-IP`，繞過 Cloudflare 就能偽造。
 
-資料在 `/data`（資料庫、大頭貼、投稿、小卡快取），圖庫在 `/memes`，這兩個要掛出來並備份。
+要掛出來並備份的資料夾：
+
+| 路徑 | 內容 |
+|---|---|
+| `/data` | 資料庫、大頭貼、投稿、小卡 |
+| `/memes` | 圖庫 |
+| `/card` | 選用，小卡想放別的硬碟才掛（例如 HDD）。掛上後會自動把 `/data` 裡的小卡搬過來 |
+
+過去的小卡不要刪，刪掉就沒有當天的樣子了。
 
 容器用 UID/GID **3007:3004** 執行（不是 root），掛進來的資料夾要給它：
 
