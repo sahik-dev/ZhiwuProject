@@ -10,7 +10,6 @@
 """
 import argparse
 import os
-import shutil
 import sqlite3
 import sys
 from datetime import datetime
@@ -71,7 +70,7 @@ def cmd_grant_uid(args):
     old_av = config.DATA_DIR / "avatars" / f"{old_uid}.webp"
     if old_av.exists():
         os.replace(old_av, config.DATA_DIR / "avatars" / f"{new_uid}.webp")
-    card.invalidate(old_uid)
+    card.rename_uid(old_uid, new_uid)
     print(f"{email}: UID {fmt_uid(old_uid)} -> {fmt_uid(new_uid)}")
 
 
@@ -119,8 +118,7 @@ def cmd_reset_progress(args):
     dst.close()
     conn.execute("DELETE FROM checkins")
     conn.execute("UPDATE users SET clicks = 0, flagged_at = NULL")
-    shutil.rmtree(config.DATA_DIR / "cards", ignore_errors=True)
-    (config.DATA_DIR / "cards").mkdir(exist_ok=True)
+    card.clear_all()
     print(f"完成。備份在 {backup}")
 
 

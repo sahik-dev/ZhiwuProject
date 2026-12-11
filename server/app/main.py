@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import html as htmllib
+import logging
 import mimetypes
 import os
 from contextlib import asynccontextmanager
@@ -11,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import (__version__, anticheat, auth, captcha, card, checkin, clicks, config, db, leaderboard, limits, memes, notices, share,
-               submissions, users)
+               submissions, sysinfo, users)
 
 # python:3.12-slim 沒有 /etc/mime.types，這些副檔名會被當成 text/plain；加上 nosniff 後瀏覽器可能拒絕播放
 for _type, _ext in (("image/webp", ".webp"), ("video/mp4", ".mp4"), ("audio/mp4", ".m4a"), ("application/manifest+json", ".webmanifest"),
@@ -42,6 +43,9 @@ def check_storage() -> None:
     for p in paths:
         if bad(p):
             raise RuntimeError(f"{p} 不能讀寫。目前用 UID:GID {who} 執行，請先 chown -R {who} 掛到 /data 的資料夾")
+    if os.path.ismount(config.CARD_MOUNT) and bad(config.CARD_MOUNT):
+        print(f"[WARN] {config.CARD_MOUNT} 不能讀寫，小卡先放在 {data / 'cards'}。請 chown -R {who} 掛到 {config.CARD_MOUNT} 的資料夾",
+              flush=True)
     if bad(config.MEME_DIR):
         print(f"[WARN] {config.MEME_DIR} 不能讀寫，圖庫或投稿會失敗。請 chown -R {who} 掛到 /memes 的資料夾", flush=True)
 
@@ -60,19 +64,25 @@ async def lifespan(app: FastAPI):
     # 這條連線一直開著：SQLite 關掉最後一條連線時會整理整個 WAL，每個請求都來一次的話一下要寫 48KB
     keep = db.connect()
     keep.execute("SELECT key FROM meta").fetchall()
-    tasks = [asyncio.create_task(anticheat.loop()), asyncio.create_task(clicks.loop(keep))]
+    card.stop_moving.clear()
+    tasks = [asyncio.create_task(c) for c in (
+        anticheat.loop(), clicks.loop(keep), sysinfo.loop(), asyncio.to_thread(card.move_all))]
     yield
+    card.stop_moving.set()
     for task in tasks:
         task.cancel()
     await asyncio.to_thread(clicks.flush_safe, keep, True)   # 關機前把還沒寫的吱吱次數寫完
+    sysinfo.report()
     keep.close()
 
 
+logging.getLogger("uvicorn.access").addFilter(sysinfo.SkipZhi())
 app = FastAPI(title="吱鼯計畫", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
+    sysinfo.requests += 1
     # 防 CSRF：會改資料的 /api 請求要帶 X-ZHIWU: 1（跨站表單帶不了自訂 header）。
     # 用 Bearer token 的客戶端（Android）沒有 cookie，不受 CSRF 影響，所以不檢查。
     if (request.method in ("POST", "PUT", "PATCH", "DELETE")
@@ -99,7 +109,7 @@ async def guard(request: Request, call_next):
 
 app.add_middleware(limits.BodyLimit)   # 最後加的在最外層
 
-for module in (auth, users, checkin, card, share, submissions, memes, notices, leaderboard):
+for module in (auth, users, checkin, card, share, submissions, memes, notices, leaderboard, sysinfo):
     app.include_router(module.router)
 
 

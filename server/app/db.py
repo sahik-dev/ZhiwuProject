@@ -116,7 +116,7 @@ def connect() -> sqlite3.Connection:
 def init():
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
     (config.DATA_DIR / "avatars").mkdir(exist_ok=True)
-    (config.DATA_DIR / "cards").mkdir(exist_ok=True)
+    config.card_dir().mkdir(exist_ok=True)
     (config.DATA_DIR / "submissions").mkdir(exist_ok=True)
     conn = connect()
     try:

@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from . import clicks, clock, config, notices
+from . import clicks, clock, config, notices, sysinfo
 from .memes import list_memes  # noqa: F401  （其他模組和測試也從這裡拿）
 from .db import get_db, transaction
 from .deps import current_user, fail
@@ -126,6 +126,7 @@ def do_zhi(body: ZhiIn, user=Depends(current_user), conn: sqlite3.Connection = D
     if not 1 <= body.n <= config.ZHI_BATCH_MAX:
         fail(400, "bad_request")
     result, started = _take(user["uid"])
+    sysinfo.count_zhi(user["uid"], result == "ok")
     if started:
         notices.add("cooldown", user["uid"])
     if result == "cooldown":

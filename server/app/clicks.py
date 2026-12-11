@@ -23,6 +23,12 @@ def pending(uid: int) -> int:
     return entry[0] if entry else 0
 
 
+def unsaved() -> int:
+    """全部人還沒寫回去的次數。"""
+    with _lock:
+        return sum(n for n, _, _ in _pending.values())
+
+
 def query(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
     with _lock:
         return conn.execute(sql, args).fetchall()

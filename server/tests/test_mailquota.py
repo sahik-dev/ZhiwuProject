@@ -115,7 +115,7 @@ def test_old_mail_log_gets_column(client):
 def test_notices_show_quota(client, sent, fake_clock, monkeypatch):
     monkeypatch.setattr(config, "SMTP_USER", "")
     assert admin_verify(client, admin_code(fake_clock)).status_code == 200
-    assert client.get("/api/admin/notices").json()["mail"] == {
+    assert client.get("/api/admin/system").json()["mail"] == {
         "account": "dev", "used": 1, "limit": config.MAIL_DAY_LIMIT, "resume_at": None}
 
 
@@ -124,4 +124,4 @@ def test_notice_text_in_every_language(client):
         d = client.get(f"/assets/i18n/{lang}.json").json()
         for kind in ("mail_day", "mail_burst", "mail_quota", "mail_auth", "mail_connect"):
             assert d[f"notice.{kind}"] and d[f"notice_help.{kind}"]
-        assert all(x in d["notices.mail"] for x in ("{account}", "{used}", "{limit}")) and "{time}" in d["notices.mail_full"]
+        assert all(x in d["sys.mail_v"] for x in ("{used}", "{limit}")) and "{time}" in d["sys.mail_full"]

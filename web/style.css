@@ -156,6 +156,13 @@ button.link:disabled { color: var(--muted); }
 
 /* 管理員：通知匣、被標記的帳號 */
 #view-notices, #view-images, #view-upload { width: 100%; max-width: 720px; }   /* 固定寬度，不隨內容（展開的通知）變寬 */
+.sys { margin-top: 16px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.sys-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.sys-head h2 { margin: 0; font-size: 17px; }
+.sys dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
+.sys dt { color: var(--muted); }
+.sys dd { margin: 0; display: flex; flex-wrap: wrap; gap: 0 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sys dd .hint { align-self: center; }
 .notice-list { list-style: none; margin: 16px 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; }
 .notice-list li { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
 .notice-list li.unread { border-color: var(--accent); }

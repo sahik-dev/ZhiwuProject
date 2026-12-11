@@ -211,13 +211,96 @@ def render_guest(lang: str, code: str, day: str, meme: str | None, clicks: int, 
                 source)
 
 
+# ---------- 登入使用者的小卡：存成檔案 ----------
+# 檔名：<日期>.v<版面>.c<吱吱次數>.<UID 底色>.png
+# 今天的：次數、名稱、名次變了就重畫。過去的：有圖就一直用那張，當作歷史紀錄
+# 結尾是 .png.redo 的：管理員改了出處、要重畫的舊小卡（次數和底色沿用檔名上的）
+
+_NAME_RE = re.compile(r"\.c(\d+)\.([a-z]+)\.png")
+_slots = threading.BoundedSemaphore(config.CARD_DRAWS)   # 畫圖很吃記憶體，不能同時畫太多張
+_move_lock = threading.Lock()
+stop_moving = threading.Event()   # 關機時叫 move_all 停下來
+
+
 def card_dir(uid: int) -> Path:
-    return config.DATA_DIR / "cards" / str(uid)
+    """這個人的小卡資料夾。"""
+    move(uid)
+    return config.card_dir() / str(uid)
+
+
+def move(uid: int) -> None:
+    """以前放在 DATA_DIR/cards 的小卡搬到現在的位置（掛了 /card 之後）。要用到時先搬，才不會以為沒有又重畫一張。"""
+    src, dst = config.DATA_DIR / "cards" / str(uid), config.card_dir() / str(uid)
+    if src == dst or not src.is_dir():
+        return
+    with _move_lock:
+        try:
+            dst.mkdir(parents=True, exist_ok=True)
+            for p in [p for p in src.iterdir() if p.suffix != ".tmp"]:
+                if not any(dst.glob(f"{p.name.split('.')[0]}.v*")):
+                    # 兩邊是不同硬碟，不能直接改名：先複製成暫存檔，完整了才換上去，再刪舊的
+                    fd, tmp = tempfile.mkstemp(dir=dst, suffix=".tmp")
+                    with os.fdopen(fd, "wb") as f, open(p, "rb") as old:
+                        shutil.copyfileobj(old, f)
+                    os.utime(tmp, (p.stat().st_mtime,) * 2)
+                    os.replace(tmp, dst / p.name)
+                p.unlink()
+            shutil.rmtree(src, ignore_errors=True)
+        except FileNotFoundError:
+            pass   # 剛好被別的程序搬走
+        except OSError as e:
+            print(f"[card] move {uid} failed: {type(e).__name__}: {e}", flush=True)
+
+
+def move_all() -> None:
+    src = config.DATA_DIR / "cards"
+    if config.card_dir() == src or not src.is_dir():
+        return
+    uids = [int(p.name) for p in src.iterdir() if p.name.isdigit()]
+    for uid in uids:
+        if stop_moving.is_set():
+            return
+        move(uid)
+    if uids:
+        left = sum(1 for _ in src.glob("*/*.png"))
+        print(f"[card] moved {len(uids)} folders to {config.card_dir()}, {left} cards left", flush=True)
+
+
+def _saved(folder: Path, day: str, ending: str) -> Path | None:
+    found = [p for p in folder.glob(f"{day}.v*{ending}")]
+    return max(found, key=lambda p: p.stat().st_mtime, default=None)
 
 
 def invalidate(uid: int) -> None:
-    """名稱、大頭貼、語言改了之後，舊的小卡重畫。"""
-    shutil.rmtree(card_dir(uid), ignore_errors=True)
+    """名稱、大頭貼、語言、稱號改了之後，今天的小卡重畫；過去的留著。"""
+    for p in card_dir(uid).glob(f"{clock.today()}.v*"):
+        p.unlink(missing_ok=True)
+
+
+def redo(uid: int, day: str) -> None:
+    """出處改了，這張要重畫（過去的也要）。"""
+    for p in card_dir(uid).glob(f"{day}.v*.png"):
+        if day < clock.today():
+            os.replace(p, p.with_name(p.name + ".redo"))
+        else:
+            p.unlink(missing_ok=True)
+
+
+def rename_uid(old: int, new: int) -> None:
+    """管理員換了某人的 UID：小卡跟著走。"""
+    src, dst = card_dir(old), card_dir(new)
+    if src.is_dir():
+        shutil.rmtree(dst, ignore_errors=True)   # 沒有人用的 UID，裡面不會是誰的小卡
+        os.replace(src, dst)
+    invalidate(new)
+
+
+def clear_all() -> None:
+    """刪掉所有人的小卡。只刪名稱是 UID 的資料夾。"""
+    for root in {config.DATA_DIR / "cards", config.card_dir()}:
+        for p in root.iterdir() if root.is_dir() else ():
+            if p.name.isdigit():
+                shutil.rmtree(p, ignore_errors=True)
 
 
 def card_path(conn: sqlite3.Connection, uid: int, day: str) -> Path | None:
@@ -225,22 +308,29 @@ def card_path(conn: sqlite3.Connection, uid: int, day: str) -> Path | None:
     if row is None:
         return None
     user = conn.execute("SELECT * FROM users WHERE uid = ?", (uid,)).fetchone()
-    n = total_clicks(conn, uid)
     folder = card_dir(uid)
-    tiers = rank_tiers(conn)
+    n, tiers = total_clicks(conn, uid), rank_tiers(conn)
+    if day < clock.today():
+        if path := _saved(folder, day, ".png"):
+            return path
+        if (old := _saved(folder, day, ".png.redo")) and (m := _NAME_RE.search(old.name)):
+            n, tiers = int(m[1]), {uid: m[2]} if m[2] != "default" else {}
     tier = uid_tier(uid, tiers) or "default"   # 名次變了 UID 的底色就變，要重畫
     path = folder / f"{day}.v{CARD_VERSION}.c{n}.{tier}.png"
     if path.exists():
         return path
-    total, streak = stats(conn, uid, day)
-    img = render(user, day, row["meme"], total, streak, n, source_of(row["meme"], conn), tiers)
-    folder.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
-    with os.fdopen(fd, "wb") as f:
-        img.save(f, "PNG", optimize=True)
-    os.replace(tmp, path)
+    with _slots:
+        if path.exists():   # 排隊的時候別人畫好了
+            return path
+        total, streak = stats(conn, uid, day)
+        img = render(user, day, row["meme"], total, streak, n, source_of(row["meme"], conn), tiers)
+        folder.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
+        with os.fdopen(fd, "wb") as f:
+            img.save(f, "PNG", optimize=True)
+        os.replace(tmp, path)
     # 同一天舊次數的小卡不會再用到
-    for old in folder.glob(f"{day}.v*.png"):
+    for old in folder.glob(f"{day}.v*"):
         if old != path:
             try:
                 old.unlink()
@@ -287,7 +377,8 @@ def get_guest_card(request: Request, code: str = "", n: str = "0", lang: str = c
             if not _guest_hits.allow(limits.ip_key(client_ip(request))):
                 fail(429, "too_many_requests")
             buf = io.BytesIO()
-            render_guest(lang, code, day, meme, clicks, source).save(buf, "PNG")
+            with _slots:
+                render_guest(lang, code, day, meme, clicks, source).save(buf, "PNG")
             png = buf.getvalue()
             _guest_cache[key] = png
             while len(_guest_cache) > config.GUEST_CARD_CACHE:

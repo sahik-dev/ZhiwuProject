@@ -59,7 +59,7 @@ def failed(conn: sqlite3.Connection, mail_id: int) -> None:
 
 
 def status(conn: sqlite3.Connection) -> dict:
-    """通知匣最上面那一行。resume_at：額度用完時，最早什麼時候能再寄。"""
+    """系統資訊用的（sysinfo.py）。resume_at：額度用完時，最早什麼時候能再寄。"""
     now = clock.ts()
     used, resume = day_used(conn, now), None
     if used >= config.MAIL_DAY_LIMIT:

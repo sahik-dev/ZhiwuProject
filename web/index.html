@@ -213,7 +213,10 @@
 
     <section id="view-notices" hidden>
       <h1 data-i18n="notices.heading"></h1>
-      <p class="hint" id="notices-mail"></p>
+      <section class="sys" id="sys" hidden>
+        <div class="sys-head"><h2 data-i18n="sys.heading"></h2><span class="hint" id="sys-up"></span></div>
+        <dl id="sys-rows"></dl>
+      </section>
       <p class="hint" id="notices-empty" data-i18n="notices.empty" hidden></p>
       <ul class="notice-list" id="notices-list"></ul>
       <button type="button" id="notices-more" data-i18n="notices.more" hidden></button>

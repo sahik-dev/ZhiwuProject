@@ -34,6 +34,7 @@ const state = {
   zhiAutoTimer: null,
   zhiCoolUntil: 0,    // 冷靜到什麼時候
   noticeCount: 0,     // 通知匣已經載入幾則
+  sysTimer: null,     // 系統資訊的自動更新
   gallery: [],        // 管理圖片：圖庫清單
   uploadFile: null,   // 圖庫：選好、還沒按確認的投稿
   uploading: false,
@@ -884,6 +885,7 @@ function bindCheckin() {
 
 function showView(id) {
   for (const v of ["view-checkin", "view-user", "view-upload", "view-images", "view-notices", "view-leaderboard"]) $(v).hidden = v !== id;
+  if (id !== "view-notices") clearInterval(state.sysTimer);
   if (id !== "view-checkin") { clearInterval(state.resetTimer); closeStage(); state.guestOn = false; }
 }
 
@@ -1308,20 +1310,73 @@ function noticeItem(n) {
   return li;
 }
 
-function renderMailQuota(m) {
-  let s = t("notices.mail", { account: m.account, used: fmtNum(m.used), limit: fmtNum(m.limit) });
-  if (m.resume_at) {
-    s += t("notices.mail_full", { time: new Date(m.resume_at * 1000).toLocaleString(HTML_LANG[state.lang],
-      { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) });
+// ---------- 系統資訊（通知匣上方） ----------
+
+function fmtBytes(n) {
+  if (n == null) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1000 && i < units.length - 1) { n /= 1024; i++; }
+  return `${i && n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
+}
+
+function fmtRate(n) { return n == null ? "—" : n.toFixed(n < 100 ? 1 : 0); }
+
+function fmtUptime(secs) {
+  const d = Math.floor(secs / 86400), h = Math.floor(secs / 3600) % 24, m = Math.floor(secs / 60) % 60;
+  return d ? t("sys.days", { d, h }) : t("sys.hours", { h, m });
+}
+
+// 一列 = [名稱, 目前的值…]；放在 { note } 裡的是總數、上限這類次要的，用淡色小字
+function renderSystem(s) {
+  const r = s.rate;
+  const mail = [t("sys.mail_v", { used: fmtNum(s.mail.used), limit: fmtNum(s.mail.limit) }), { note: s.mail.account }];
+  if (s.mail.resume_at) {
+    mail.push(t("sys.mail_full", { time: new Date(s.mail.resume_at * 1000).toLocaleString(HTML_LANG[state.lang],
+      { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) }));
   }
-  $("notices-mail").textContent = s;
+  const limit = (n, text) => (n == null ? [] : [{ note: t("sys.limit", { n: text }) }]);
+  const free = s.free_card == null ? [fmtBytes(s.free_data)]
+    : [t("sys.free_data", { n: fmtBytes(s.free_data) }), t("sys.free_card", { n: fmtBytes(s.free_card) })];
+  const rows = [
+    ["sys.zhi", t("sys.zhi_rate", { n: fmtRate(r.zhi) }), t("sys.zhi_users", { n: fmtNum(s.zhi_users) }),
+      { note: t("sys.zhi_unsaved", { n: fmtNum(s.zhi_unsaved) }) }],
+    ["sys.req", t("sys.req_rate", { n: fmtRate(r.requests) })],
+    ["sys.cpu", t("sys.cores", { n: r.cpu == null ? "—" : r.cpu.toFixed(2) }),
+      ...limit(s.cpu_limit, t("sys.cores", { n: s.cpu_limit }))],
+    ["sys.mem", fmtBytes(s.memory), ...limit(s.memory_limit, fmtBytes(s.memory_limit))],
+    ["sys.disk", t("sys.disk_rate", { r: fmtBytes(r.read), w: fmtBytes(r.write) }),
+      { note: t("sys.disk_total", { r: fmtBytes(s.total.read), w: fmtBytes(s.total.write) }) }],
+    ["sys.net", t("sys.net_rate", { r: fmtBytes(r.rx), w: fmtBytes(r.tx) }),
+      { note: t("sys.net_total", { r: fmtBytes(s.total.rx), w: fmtBytes(s.total.tx) }) }],
+    ["sys.free", ...free, { note: t("sys.db", { n: fmtBytes(s.db_size) }) }],
+    ["sys.mail", ...mail],
+  ];
+  $("sys-rows").replaceChildren(...rows.flatMap(([key, ...values]) => {
+    const dt = document.createElement("dt");
+    dt.textContent = t(key);
+    const dd = document.createElement("dd");
+    for (const v of values) {
+      const el = document.createElement("span");
+      el.textContent = v.note ?? v;
+      if (v.note) el.className = "hint";
+      dd.append(el);
+    }
+    return [dt, dd];
+  }));
+  $("sys-up").textContent = t("sys.up", { v: s.version, time: fmtUptime(s.uptime) });
+  $("sys").hidden = false;
+}
+
+async function loadSystem() {
+  if (document.visibilityState === "hidden") return; // 切到別的分頁時不用更新
+  try { renderSystem(await api("GET", "/api/admin/system")); } catch { /* 下次再試 */ }
 }
 
 async function loadNotices(reset) {
   try {
     if (reset) state.noticeCount = 0;
     const r = await api("GET", `/api/admin/notices?offset=${state.noticeCount}`);
-    renderMailQuota(r.mail);
     if (reset) $("notices-list").replaceChildren();
     $("notices-list").append(...r.items.map(noticeItem));
     state.noticeCount += r.items.length;
@@ -1341,7 +1396,9 @@ async function showNotices() {
   showView("view-notices");
   document.title = `${t("notices.heading")} · ${SITE_TITLE}`;
   if (!state.me?.is_admin) { location.replace("/"); return; }
-  await loadNotices(true);
+  clearInterval(state.sysTimer);
+  state.sysTimer = setInterval(loadSystem, 5000);
+  await Promise.all([loadSystem(), loadNotices(true)]);
 }
 
 function bindNotices() {

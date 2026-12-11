@@ -137,11 +137,10 @@ def set_meme(conn: sqlite3.Connection, name: str, *, source: str | None = None, 
 
 
 def forget_cards(conn: sqlite3.Connection, name: str) -> None:
-    """出處改了：用到這張圖的小卡快取都要重畫。"""
-    from .card import card_dir   # card 也會用到這個模組，放這裡避免循環匯入
+    """出處改了：用到這張圖的小卡都要重畫。"""
+    from .card import redo   # card 也會用到這個模組，放這裡避免循環匯入
     for uid, day in conn.execute("SELECT uid, day FROM checkins WHERE meme = ?", (name,)):
-        for p in card_dir(uid).glob(f"{day}.v*.png"):
-            p.unlink(missing_ok=True)
+        redo(uid, day)
 
 
 # ---------- 管理員 ----------

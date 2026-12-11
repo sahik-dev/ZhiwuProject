@@ -28,12 +28,19 @@ services:
     volumes:
       - zhiwu-data:/data         # zhiwu.db、avatars/、cards/、submissions/
       - ./image:/memes           # 圖庫放在 image/；管理員同意的投稿也會寫進這裡（zhiwu_<n>.jpg）
+    # 小卡想放別的硬碟就多掛一個 /card（要讓 3007:3004 能寫），舊的會自動搬過去：
+    #   - /路徑/card:/card
     ports:
       # 只給本機除錯用（http://127.0.0.1:2041）。tunnel 走容器網路的 2040，不經過這裡
       - "127.0.0.1:${PORT:-2041}:2040"
     networks:
       - tunnel
     restart: unless-stopped
+    logging:                     # log 最多留 30 MB，不設的話會一直變大
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:2040/healthz')"]
       interval: 30s

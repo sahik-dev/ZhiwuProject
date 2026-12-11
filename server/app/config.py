@@ -28,6 +28,15 @@ def _default_meme_dir() -> Path:
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 MEME_DIR = Path(os.environ.get("MEME_DIR") or _default_meme_dir())
 WEB_DIR = Path(os.environ.get("WEB_DIR") or _default_web_dir())
+CARD_MOUNT = Path("/card")
+
+
+def card_dir() -> Path:
+    """小卡放哪裡：容器有掛 /card（例如 HDD）而且能寫就用它，不然放 DATA_DIR/cards。"""
+    if os.path.ismount(CARD_MOUNT) and os.access(CARD_MOUNT, os.R_OK | os.W_OK | os.X_OK):
+        return CARD_MOUNT
+    return DATA_DIR / "cards"
+
 
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "http://127.0.0.1:2040").rstrip("/")
 COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "0") == "1"
@@ -114,6 +123,10 @@ COOL_SECONDS = 10
 ZHI_IDLE = 30                      # 幾秒沒吱就寫回去
 ZHI_HOLD = 300                     # 一直沒停的，最久放幾秒；當機或斷電最多少算這麼多
 ZHI_FLUSH = 10                     # 每幾秒看一次有沒有要寫的
+ZHI_LOG = 60                       # 吱吱不一筆一筆印 log，每幾秒印一行總數（sysinfo.py）
+SYS_SAMPLE = 5                     # 系統資訊每幾秒取樣一次
+
+CARD_DRAWS = 2                     # 小卡同時最多畫幾張（一張要幾十 MB 記憶體）
 
 # 反作弊：多久檢查一次吱吱次數有沒有超過理論上限（見 anticheat.py）
 CHECK_INTERVAL = 3600

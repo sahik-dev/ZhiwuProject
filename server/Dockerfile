@@ -15,6 +15,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY server/app ./app
 COPY web ./web
 
+# 記憶體：畫圖用完的大塊記憶體馬上還給系統。不設的話 glibc 會留著不還，越用越多
+ENV MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
+
 ENV DATA_DIR=/data MEME_DIR=/memes WEB_DIR=/app/web
 EXPOSE 2040
 

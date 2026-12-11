@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
-from . import clock, config, db, mailquota
+from . import clock, config, db
 from .db import get_db
 from .deps import admin_user
 from .titles import fmt_uid
@@ -65,7 +65,6 @@ def list_notices(offset: int = Query(0, ge=0), admin=Depends(admin_user),
             "unread": r["read_at"] is None,
         } for r in rows],
         "total": total,
-        "mail": mailquota.status(conn),
         "upto": max((r["updated_at"] for r in rows), default=0),
     }
 
